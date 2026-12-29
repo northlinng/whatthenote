@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import * as Y from 'yjs';
 import { aiChat, aiModels } from './ai.js';
+import { unfurl } from './unfurl.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DATA = process.env.DATA_DIR || path.join(ROOT, 'data');
@@ -191,7 +192,7 @@ route('POST', '/api/w/:ws/push', async (req, res, ws) => {
   db.exec('BEGIN');
   try {
     for (const { doc, u } of b.updates) {
-      if (!/^(ws|p:[\w-]+)$/.test(doc)) throw new Err(400, 'Плохое имя документа');
+      if (!/^(ws|[ps]:[\w-]+)$/.test(doc)) throw new Err(400, 'Плохое имя документа');
       const data = Buffer.from(u, 'base64');
       try { Y.decodeUpdate(new Uint8Array(data)); } catch { throw new Err(400, 'Битый апдейт'); }
       run('INSERT INTO updates(ws,doc,data) VALUES(?,?,?)', ws, doc, data);
@@ -238,6 +239,15 @@ route('GET', '/f/:ws/:id', (req, res, ws, fid) => {
   });
   fs.createReadStream(path.join(DATA, 'files', ws, fid)).on('error', () => res.destroy()).pipe(res);
 });
+const unfurls = new Map();
+route('GET', '/api/unfurl', async (req, res, _a, _b, url) => {
+  const u = auth(req);
+  const now = Date.now(); const list = (unfurls.get(u.id) || []).filter((t) => now - t < 60000);
+  if (list.length >= 30) throw new Err(429, 'Слишком часто');
+  list.push(now); unfurls.set(u.id, list);
+  try { send(res, 200, await unfurl(String(url.searchParams.get('url') || '').slice(0, 2000))); }
+  catch { throw new Err(400, 'Не получилось получить превью'); }
+});
 route('GET', '/api/ai/settings', (req, res) => {
   const { apiKey, ...s } = JSON.parse(auth(req).ai || '{}');
   send(res, 200, { ...s, hasKey: !!apiKey, serverDefault: !!process.env.AI_API_KEY });
@@ -255,7 +265,7 @@ route('POST', '/api/ai/chat', async (req, res) => {
   await aiChat(JSON.parse(u.ai || '{}'), b, res);
 });
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 function serveStatic(res, pathname) {
   const dir = path.join(ROOT, 'dist');
   let file = path.join(dir, path.normalize(pathname));
@@ -263,7 +273,7 @@ function serveStatic(res, pathname) {
   res.writeHead(200, {
     'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache',
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.figma.com https://open.spotify.com https://codepen.io https://www.loom.com https://www.google.com; frame-ancestors 'none'",
   });
   fs.createReadStream(file).pipe(res);
 }

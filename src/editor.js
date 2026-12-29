@@ -1,80 +1,36 @@
-import { Editor, Node, Extension, mergeAttributes } from '@tiptap/core';
+import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
-import Image from '@tiptap/extension-image';
 import Highlight from '@tiptap/extension-highlight';
 import { TextStyle, Color } from '@tiptap/extension-text-style';
 import { Details, DetailsSummary, DetailsContent } from '@tiptap/extension-details';
-import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { Placeholder } from '@tiptap/extensions';
-import Suggestion from '@tiptap/suggestion';
-import { NodeSelection } from '@tiptap/pm/state';
-import { common, createLowlight } from 'lowlight';
 import { marked } from 'marked';
-import { h, menu, ask, pickFile, toast, closePopovers } from './ui.js';
+import { h, menu, ask, pickFile, toast, closePopovers, uid, form } from './ui.js';
 import { store } from './store.js';
 import { icon } from './icons.js';
 import { aiStream, aiErrorText } from './ai.js';
+import { BG, BlockAttrs, Callout, Column, Columns, FileBlock, PageLink, ImageBlock, Code, Mention, MathBlock, MathInline, Embed, Bookmark, Toc, PageCrumbs, ButtonBlock, SyncedBlock, askTex, embedUrl, fmtWhen } from './blocks.js';
+import { suggest } from './suggest.js';
+import { blockAt, cut, mountDrag } from './drag.js';
+import { addReminder } from './reminders.js';
+import { safeHtml } from './assistant.js';
 
-const lowlight = createLowlight(common);
-
-const Callout = Node.create({
-  name: 'callout', group: 'block', content: 'block+', defining: true,
-  addAttributes: () => ({ icon: { default: '💡', parseHTML: (el) => el.getAttribute('data-icon'), renderHTML: (a) => ({ 'data-icon': a.icon }) } }),
-  parseHTML: () => [{ tag: 'div[data-callout]' }],
-  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-callout': '' }), 0],
-});
-const Column = Node.create({
-  name: 'column', content: 'block+', isolating: true,
-  parseHTML: () => [{ tag: 'div[data-column]' }],
-  renderHTML: () => ['div', { 'data-column': '' }, 0],
-});
-const Columns = Node.create({
-  name: 'columns', group: 'block', content: 'column{2,4}', defining: true,
-  parseHTML: () => [{ tag: 'div[data-columns]' }],
-  renderHTML: () => ['div', { 'data-columns': '' }, 0],
-});
-const attr = (name) => ({ default: '', parseHTML: (el) => el.getAttribute(`data-${name}`), renderHTML: (a) => ({ [`data-${name}`]: a[name] }) });
-const FileBlock = Node.create({
-  name: 'fileBlock', group: 'block', atom: true,
-  addAttributes: () => ({ src: attr('src'), name: attr('name'), kind: attr('kind') }),
-  parseHTML: () => [{ tag: 'div[data-file]' }],
-  renderHTML: ({ HTMLAttributes: a }) => {
-    const src = a['data-src']; const kind = a['data-kind'];
-    const body = kind === 'video' ? ['video', { src, controls: '', playsinline: '' }]
-      : kind === 'audio' ? ['audio', { src, controls: '' }]
-      : ['a', { href: src, target: '_blank', rel: 'noopener' }, `📎 ${a['data-name']}`];
-    return ['div', { ...a, 'data-file': '' }, body];
-  },
-});
-const PageLink = Node.create({
-  name: 'pageLink', group: 'block', atom: true,
-  addAttributes: () => ({ id: attr('id') }),
-  parseHTML: () => [{ tag: 'div[data-page]' }],
-  renderHTML: ({ HTMLAttributes: a }) => ['div', { ...a, 'data-page': '' }, ['a', { href: `#/p/${a['data-id']}` }, `📄 ${store.page?.(a['data-id'])?.title || 'Страница'}`]],
-  addNodeView: () => ({ node }) => {
-    const dom = h('a.page-link', { href: `#/p/${node.attrs.id}`, contentEditable: 'false' });
-    const paint = () => { const p = store.page(node.attrs.id); dom.textContent = p ? `${p.icon || (p.type === 'database' ? '🗂' : '📄')} ${p.title || 'Без названия'}${p.trashed ? ' (в корзине)' : ''}` : '📄 Удалённая страница'; };
-    paint();
-    const off = store.on(paint);
-    return { dom, destroy: off };
-  },
-});
-
-export function baseExtensions(doc) {
-  return [
-    StarterKit.configure({ undoRedo: false, codeBlock: false, link: { openOnClick: false, defaultProtocol: 'https' } }),
-    Collaboration.configure({ document: doc, field: 'content' }),
-    CodeBlockLowlight.configure({ lowlight }),
-    TaskList, TaskItem.configure({ nested: true }),
-    TableKit.configure({ table: { resizable: true } }),
-    Image.configure({ allowBase64: true }),
-    Highlight.configure({ multicolor: true }), TextStyle, Color,
-    Details.configure({ persist: true }), DetailsSummary, DetailsContent,
-    Callout, Columns, Column, FileBlock, PageLink,
-  ];
+const NESTED = [Callout, FileBlock, PageLink, Mention, MathBlock, MathInline, Embed, Bookmark, BlockAttrs];
+const core = (doc) => [
+  StarterKit.configure({ undoRedo: false, codeBlock: false, link: { openOnClick: false, defaultProtocol: 'https' } }),
+  Collaboration.configure({ document: doc, field: 'content' }),
+  Code, TaskList, TaskItem.configure({ nested: true }),
+  TableKit.configure({ table: { resizable: true } }),
+  ImageBlock.configure({ allowBase64: true }),
+  Highlight.configure({ multicolor: true }), TextStyle, Color,
+  Details.configure({ persist: true }), DetailsSummary, DetailsContent,
+  ...NESTED,
+];
+export function baseExtensions(doc, pageId = null) {
+  return [...core(doc), Columns, Column, Toc, PageCrumbs.configure({ pageId }), ButtonBlock.configure({ toHtml: (md) => mdToHtml(md) }), SyncedBlock.configure({ extensions: core })];
 }
 
 async function insertFiles(editor, files, pos) {
@@ -107,11 +63,11 @@ async function runAI(editor, instruction) {
   box.append(actions);
   try {
     text = await aiStream({
-      system: 'Ты помощник в редакторе заметок. Отвечай только готовым текстом в Markdown, без вступлений.',
+      system: 'Ты помощник в редакторе заметок what the note?!. Твой ответ вставят прямо в страницу, поэтому отвечай только готовым текстом в Markdown, без вступлений. Доступны: заголовки, списки, чек-листы «- [ ]», таблицы, цитаты, код, ссылки.',
       messages: [{ role: 'user', content: `${instruction}\n\n---\n${context}` }],
       signal: abort.signal, onText: (t) => { out.textContent = t; },
     });
-    const insert = (range) => { if (!editor.isDestroyed) editor.chain().focus().insertContentAt(range, mdToHtml(text)).run(); box.remove(); };
+    const insert = (range) => { if (!editor.isDestroyed) editor.chain().focus().insertContentAt(range, safeHtml(text)).run(); box.remove(); };
     actions.prepend(
       h('button.btn.primary', { onclick: () => insert(to) }, 'Вставить ниже'),
       selected ? h('button.btn', { onclick: () => insert({ from, to }) }, 'Заменить') : null,
@@ -142,6 +98,7 @@ function commands(pageId) {
     ['•', 'Маркированный список', 'bullet list', (e) => c(e).toggleBulletList().run()],
     ['1.', 'Нумерованный список', 'numbered ordered', (e) => c(e).toggleOrderedList().run()],
     ['▸', 'Тоггл', 'toggle details', (e) => c(e).setDetails().run()],
+    ...[1, 2, 3].map((level) => [`▸H${level}`, `Тоггл-заголовок ${level}`, `toggle heading h${level}`, (e) => c(e).setDetails().updateAttributes('detailsSummary', { level: String(level) }).run()]),
     ['❝', 'Цитата', 'quote', (e) => c(e).toggleBlockquote().run()],
     ['💡', 'Выноска', 'callout', (e) => c(e).wrapIn('callout').run()],
     ['</>', 'Код', 'code', (e) => c(e).toggleCodeBlock().run()],
@@ -155,77 +112,98 @@ function commands(pageId) {
     ['📄', 'Подстраница', 'page subpage', (e) => { const id = store.create({ parent: pageId }); c(e).insertContent({ type: 'pageLink', attrs: { id } }).run(); location.hash = `#/p/${id}`; }],
     ['↗', 'Ссылка на страницу', 'mention link page', (e, anchor) => menu(anchor, store.all().filter((p) => store.alive(p) && p.id !== pageId).slice(0, 60).map((p) => [p.icon || '📄', p.title || 'Без названия', () => c(e).insertContent({ type: 'pageLink', attrs: { id: p.id } }).run()]))],
     ['🗂', 'База данных', 'database table board', (e) => { const id = store.create({ parent: pageId, type: 'database' }); c(e).insertContent({ type: 'pageLink', attrs: { id } }).run(); location.hash = `#/p/${id}`; }],
-    ['📅', 'Сегодняшняя дата', 'date today', (e) => c(e).insertContent(new Date().toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' }) + ' ').run()],
+    ['📅', 'Сегодняшняя дата', 'date today', (e) => c(e).insertContent([{ type: 'mention', attrs: { kind: 'date', ref: day(0) } }, { type: 'text', text: ' ' }]).run()],
+    ['@', 'Упоминание или дата', 'mention date напоминание', (e) => c(e).insertContent('@').run()],
+    ['∑', 'Формула блоком', 'math equation latex', async (e) => { const tex = await askTex(); if (tex) c(e).insertContent({ type: 'mathBlock', attrs: { tex } }).run(); }],
+    ['√', 'Формула в строке', 'math inline latex', async (e) => { const tex = await askTex(); if (tex) c(e).insertContent({ type: 'mathInline', attrs: { tex } }).run(); }],
+    ['🔖', 'Закладка с превью', 'bookmark link url', async (e) => { const u = await url('Адрес страницы'); if (u) c(e).insertContent({ type: 'bookmark', attrs: { url: u } }).run(); }],
+    ['▶', 'Встроить (YouTube, Figma…)', 'embed video youtube vimeo figma spotify loom codepen maps', async (e) => { const u = await url('Ссылка на YouTube, Vimeo, Figma, Spotify, Loom, CodePen или карту'); if (!u) return; if (!embedUrl(u)) toast('Такое встроить не умею — сделал закладку'); c(e).insertContent({ type: embedUrl(u) ? 'embed' : 'bookmark', attrs: { url: u } }).run(); }],
+    ['≡', 'Оглавление', 'toc contents', (e) => c(e).insertContent({ type: 'toc' }).run()],
+    ['›', 'Крошки', 'breadcrumbs путь', (e) => c(e).insertContent({ type: 'crumbs' }).run()],
+    ['⏺', 'Кнопка', 'button template', (e) => c(e).insertContent({ type: 'buttonBlock' }).run()],
+    ['⟳', 'Синхронный блок', 'synced sync', (e) => { const sid = uid(); store.root.getMap('synced').set(sid, { created: Date.now() }); c(e).insertContent({ type: 'synced', attrs: { sid } }).run(); }],
+    ['⟲', 'Вставить синхронный блок', 'synced copy', (e, anchor) => insertSynced(e, anchor)],
     ['✨', 'Спросить ИИ', 'ai ии', (e, anchor) => aiMenu(e, anchor)],
   ];
 }
 const match = (list, query) => list.filter(([, label, keys]) => `${label} ${keys}`.toLowerCase().includes(query.toLowerCase()));
 
-const slash = (list, anchorRef) => Extension.create({
-  name: 'slash',
-  addProseMirrorPlugins() {
-    return [Suggestion({
-      editor: this.editor, char: '/',
-      command: ({ editor, range, props }) => { editor.chain().focus().deleteRange(range).run(); props[3](editor, anchorRef); },
-      items: ({ query }) => match(list, query),
-      render: () => {
-        let el; let index = 0; let props;
-        const paint = () => {
-          el.replaceChildren(...props.items.map((it, i) => h(`button.menu-item${i === index ? '.on' : ''}`, { onmousedown: (e) => { e.preventDefault(); props.command(it); } }, h('span.mi', {}, it[0]), it[1])));
-          el.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
-          const r = props.clientRect?.();
-          if (!r) return;
-          const vh = window.visualViewport?.height || innerHeight;
-          el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`;
-          el.style.top = `${r.bottom + el.offsetHeight > vh - 8 ? Math.max(8, r.top - el.offsetHeight - 6) : r.bottom + 6}px`;
-        };
-        return {
-          onStart: (p) => { props = p; index = 0; el = h('div.popover.slash'); document.body.append(el); paint(); },
-          onUpdate: (p) => { props = p; index = 0; paint(); },
-          onKeyDown: ({ event }) => {
-            if (event.key === 'Escape') { el.remove(); return true; }
-            const n = props.items.length;
-            if (!n) return false;
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { index = (index + (event.key === 'ArrowDown' ? 1 : n - 1)) % n; paint(); return true; }
-            if (event.key === 'Enter') { props.command(props.items[index]); return true; }
-            return false;
-          },
-          onExit: () => el?.remove(),
-        };
-      },
-    })];
-  },
-});
+const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const insertMention = (editor, attrs) => editor.chain().focus().insertContent([{ type: 'mention', attrs }, { type: 'text', text: ' ' }]).run();
 
-// ---- операции над верхним блоком ----
-function blockAt(editor, pos) {
-  const $p = editor.state.doc.resolve(pos ?? editor.state.selection.from);
-  const from = $p.depth ? $p.before(1) : $p.pos;
-  const node = editor.state.doc.nodeAt(from);
-  return node && { from, to: from + node.nodeSize, node };
+const pageItems = (query, pageId) => {
+  const q = query.toLowerCase();
+  return store.all().filter((p) => store.alive(p) && p.id !== pageId && (p.title || 'без названия').toLowerCase().includes(q)).sort((a, b) => b.updated - a.updated).slice(0, 8)
+    .map((p) => [p.icon || '📄', p.title || 'Без названия', (e) => insertMention(e, { kind: 'page', ref: p.id, label: p.title })]);
+};
+function mentionItems(query, pageId) {
+  const q = query.toLowerCase();
+  const date = (label, ref, remind) => [remind ? '⏰' : '📅', `${label} — ${fmtWhen(ref)}`, (e) => { insertMention(e, { kind: 'date', ref, remind: remind ? '1' : '' }); if (remind) addReminder(pageId, ref); }, label];
+  const pick = (remind) => [remind ? '⏰' : '🗓', remind ? 'Напомнить в…' : 'Выбрать дату…', async (e) => {
+    const r = await form(remind ? 'Когда напомнить' : 'Дата', [{ name: 'at', type: remind ? 'datetime-local' : 'date', value: remind ? `${day(1)}T09:00` : day(0) }]);
+    if (!r?.at) return;
+    insertMention(e, { kind: 'date', ref: r.at, remind: remind ? '1' : '' }); if (remind) addReminder(pageId, r.at);
+  }, remind ? 'напомнить remind' : 'дата date'];
+  const dates = [date('Сегодня', day(0)), date('Завтра', day(1)), date('Напомнить завтра', `${day(1)}T09:00`, true), pick(false), pick(true)].filter((d) => `${d[1]} ${d[3]}`.toLowerCase().includes(q));
+  const people = (window.wtnMembers || []).filter((m) => m.name.toLowerCase().includes(q)).map((m) => ['👤', m.name, (e) => insertMention(e, { kind: 'user', ref: m.id, label: m.name })]);
+  return [...people, ...pageItems(query, pageId), ...dates];
 }
+const linkItems = (query, pageId) => [...pageItems(query, pageId), ...(query.trim() ? [['＋', `Создать «${query.trim()}»`, (e) => { const id = store.create({ title: query.trim(), parent: pageId }); insertMention(e, { kind: 'page', ref: id, label: query.trim() }); }]] : [])];
+
+function insertSynced(editor, anchor) {
+  const ids = [...store.root.getMap('synced').keys()].reverse().slice(0, 20);
+  if (!ids.length) return toast('Синхронных блоков пока нет');
+  Promise.all(ids.map(async (sid) => [sid, (await store.doc(`s:${sid}`)).getXmlFragment('content').toString().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()])).then((list) => {
+    menu(anchor.isConnected ? anchor : editor.view.dom, ['Какой вставить', ...list.map(([sid, text]) => ['⟳', text.slice(0, 40) || 'Пустой блок', () => editor.chain().focus().insertContent({ type: 'synced', attrs: { sid } }).run()])]);
+  });
+}
+
+// ---- операции над блоком ----
 function moveBlock(editor, dir, pos) {
   const b = blockAt(editor, pos); if (!b) return;
-  const { doc } = editor.state;
-  const index = doc.resolve(b.from).index(0);
-  if (index + dir < 0 || index + dir >= doc.childCount) return;
-  const other = doc.child(index + dir);
+  const $from = editor.state.doc.resolve(b.from);
+  const index = $from.index();
+  if (index + dir < 0 || index + dir >= $from.parent.childCount) return;
+  const other = $from.parent.child(index + dir);
   const target = dir < 0 ? b.from - other.nodeSize : b.from + other.nodeSize;
   editor.view.dispatch(editor.state.tr.delete(b.from, b.to).insert(target, b.node).scrollIntoView());
   editor.commands.focus(target + 1);
 }
-const deleteBlock = (editor, pos) => { const b = blockAt(editor, pos); if (b) editor.chain().focus().deleteRange(b).run(); };
-function blockMenu(editor, anchor, pos) {
-  const b = blockAt(editor, pos); if (!b) return;
-  const turn = (fn) => () => { editor.chain().focus(b.from + 1).clearNodes().run(); fn(); };
+const deleteBlock = (editor, from) => { const tr = editor.state.tr; cut(tr, from); editor.view.dispatch(tr); editor.commands.focus(); };
+const patch = (editor, from, attrs) => { const n = editor.state.doc.nodeAt(from); if (n) editor.view.dispatch(editor.state.tr.setNodeMarkup(from, null, { ...n.attrs, ...attrs })); };
+async function copyLink(editor, pageId, from) {
+  const n = editor.state.doc.nodeAt(from);
+  if (!('bid' in n.attrs)) return toast('На этот блок ссылку не дать');
+  const bid = n.attrs.bid || uid();
+  if (!n.attrs.bid) patch(editor, from, { bid });
+  const link = `${location.origin}/#/p/${pageId}/${bid}`;
+  try { await navigator.clipboard.writeText(link); toast('Ссылка на блок скопирована'); } catch { ask('Ссылка на блок', link); }
+}
+
+function tableMenu(editor, anchor, pos, axis) {
+  editor.commands.setTextSelection(pos);
+  const t = () => editor.chain().focus();
+  const row = [['＋', 'Строка сверху', () => t().addRowBefore().run()], ['＋', 'Строка снизу', () => t().addRowAfter().run()], ['🗑', 'Удалить строку', () => t().deleteRow().run()]];
+  const col = [['＋', 'Столбец слева', () => t().addColumnBefore().run()], ['＋', 'Столбец справа', () => t().addColumnAfter().run()], ['🗑', 'Удалить столбец', () => t().deleteColumn().run()]];
+  menu(anchor, [...(axis === 'row' ? row : col), '-', ['▤', 'Шапка сверху вкл/выкл', () => t().toggleHeaderRow().run()], ['▥', 'Шапка слева вкл/выкл', () => t().toggleHeaderColumn().run()]]);
+}
+
+function blockMenu(editor, anchor, from, pageId) {
+  const b = from !== undefined && from !== null ? blockAt(editor, from) : blockAt(editor); if (!b) return;
+  const inside = () => Math.min(b.from + 1, editor.state.doc.content.size);
+  const turn = (fn) => () => { editor.chain().focus(inside()).clearNodes().run(); fn(); };
+  const type = b.node.type.name;
   menu(anchor, [
-    ['↑', 'Выше', () => moveBlock(editor, -1, b.from + 1)], ['↓', 'Ниже', () => moveBlock(editor, 1, b.from + 1)],
-    ['⧉', 'Дублировать', () => editor.chain().insertContentAt(b.to, b.node.toJSON()).run()],
-    ['🗑', 'Удалить', () => deleteBlock(editor, b.from + 1)], '-', 'Превратить в',
-    ['¶', 'Текст', turn(() => {})], ['H1', 'Заголовок 1', turn(() => editor.commands.setHeading({ level: 1 }))], ['H2', 'Заголовок 2', turn(() => editor.commands.setHeading({ level: 2 }))],
+    ['↑', 'Выше', () => moveBlock(editor, -1, inside())], ['↓', 'Ниже', () => moveBlock(editor, 1, inside())],
+    ['⧉', 'Дублировать', () => { const json = b.node.toJSON(); if (json.attrs?.bid) json.attrs.bid = ''; editor.chain().insertContentAt(b.to, json).run(); }],
+    ['🔗', 'Ссылка на блок', () => copyLink(editor, pageId, b.from)],
+    'bg' in b.node.attrs ? ['🎨', 'Цвет блока', () => menu(anchor, ['Фон блока', ...BG.map(([v, l]) => [h(`span.swatch.sw-${v || 'none'}`), l, () => patch(editor, b.from, { bg: v })]), 'Текст блока', ...BG.map(([v, l]) => [h(`span.tsw.tc-${v || 'none'}`, {}, 'A'), v ? l : 'Обычный', () => patch(editor, b.from, { tc: v })])])] : null,
+    type === 'columns' && b.node.childCount < 4 ? ['＋', 'Добавить колонку', () => editor.chain().insertContentAt(b.to - 1, { type: 'column', content: [{ type: 'paragraph' }] }).run()] : null,
+    type === 'columns' ? ['⊟', 'Убрать колонки', () => { const inner = []; b.node.forEach((c) => c.forEach((x) => inner.push(x))); editor.view.dispatch(editor.state.tr.replaceWith(b.from, b.to, inner)); }] : null,
+    type === 'synced' ? ['⟳', 'Отвязать (сделать обычным)', async () => { const doc = await store.doc(`s:${b.node.attrs.sid}`); const tmp = headless(doc); const content = tmp.getJSON().content; tmp.destroy(); editor.chain().insertContentAt({ from: b.from, to: b.to }, content).run(); }] : null,
+    ['🗑', 'Удалить', () => deleteBlock(editor, b.from)], '-', 'Превратить в',
+    ['¶', 'Текст', turn(() => {})], ['H1', 'Заголовок 1', turn(() => editor.commands.setHeading({ level: 1 }))], ['H2', 'Заголовок 2', turn(() => editor.commands.setHeading({ level: 2 }))], ['H3', 'Заголовок 3', turn(() => editor.commands.setHeading({ level: 3 }))],
     ['☑', 'Чек-лист', turn(() => editor.commands.toggleTaskList())], ['•', 'Список', turn(() => editor.commands.toggleBulletList())], ['💡', 'Выноска', turn(() => editor.commands.wrapIn('callout'))],
-    b.node.type.name === 'table' ? '-' : null,
-    ...(b.node.type.name === 'table' ? [['➕', 'Строка', () => editor.chain().focus(b.from + 4).addRowAfter().run()], ['➕', 'Колонка', () => editor.chain().focus(b.from + 4).addColumnAfter().run()], ['➖', 'Удалить строку', () => editor.chain().focus().deleteRow().run()], ['➖', 'Удалить колонку', () => editor.chain().focus().deleteColumn().run()]] : []),
   ]);
 }
 
@@ -236,16 +214,19 @@ export function mountEditor(host, pageId, doc, readOnly) {
   const anchor = h('span.slash-anchor');
   const list = commands(pageId);
   const wrap = h('div.editor-wrap');
-  const handle = h('div.handle', { draggable: true, title: 'Тащи или жми' }, '⋮⋮');
+  const handle = h('div.handle', { title: 'Тащи или жми' }, '⋮⋮');
   const bubble = h('div.bubble.hidden');
   const toolbar = h('div.mobile-bar.hidden');
   wrap.append(anchor, handle);
+  const slash = suggest('slash', '/', (q) => match(list, q), (e, it) => it[3](e, anchor));
+  const at = suggest('at', '@', (q) => mentionItems(q, pageId), (e, it) => it[2](e));
+  const brackets = suggest('brackets', '[[', (q) => linkItems(q, pageId), (e, it) => it[2](e), { allowSpaces: true });
   host.append(wrap);
   document.body.append(bubble, toolbar);
 
   const editor = new Editor({
     element: wrap, editable: !readOnly,
-    extensions: [...baseExtensions(doc), Placeholder.configure({ placeholder: ({ node }) => (node.type.name === 'heading' ? 'Заголовок' : node.type.name === 'detailsSummary' ? 'Тоггл' : 'Пиши или жми «/»') }), slash(list, anchor)],
+    extensions: [...baseExtensions(doc, pageId), Placeholder.configure({ placeholder: ({ node }) => (node.type.name === 'heading' ? 'Заголовок' : node.type.name === 'detailsSummary' ? 'Тоггл' : 'Пиши или жми «/»') }), slash, at, brackets],
     editorProps: {
       handlePaste: (_, e) => { const f = [...(e.clipboardData?.files || [])]; if (!f.length) return false; insertFiles(editor, f); return true; },
       handleDrop: (view, e, _, moved) => { const f = [...(e.dataTransfer?.files || [])]; if (moved || !f.length) return false; e.preventDefault(); insertFiles(editor, f, view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos); return true; },
@@ -271,7 +252,7 @@ export function mountEditor(host, pageId, doc, readOnly) {
     btn(icon('ai'), (a) => aiMenu(editor, a), 'ИИ'), btn(icon('check'), () => editor.chain().focus().toggleTaskList().run()),
     btn(icon('indent'), () => editor.chain().focus().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run()),
     btn(icon('outdent'), () => editor.chain().focus().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run()),
-    ...marks(), btn(icon('dots'), (a) => blockMenu(editor, a)), btn(icon('undo'), () => editor.commands.undo()), btn(icon('redo'), () => editor.commands.redo()),
+    ...marks(), btn(icon('dots'), (a) => blockMenu(editor, a, null, pageId)), btn(icon('undo'), () => editor.commands.undo()), btn(icon('redo'), () => editor.commands.redo()),
     btn(icon('down'), () => editor.commands.blur()),
   );
   function paintBubble() {
@@ -287,34 +268,12 @@ export function mountEditor(host, pageId, doc, readOnly) {
   const place = () => { toolbar.style.bottom = `${vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0}px`; };
   vv?.addEventListener('resize', place); vv?.addEventListener('scroll', place);
 
-  let hover = null;
-  wrap.addEventListener('mousemove', (e) => {
-    if (readOnly || e.target === handle) return;
-    const rect = editor.view.dom.getBoundingClientRect();
-    const hit = editor.view.posAtCoords({ left: Math.max(e.clientX, rect.left + 60), top: e.clientY });
-    if (!hit) return;
-    const b = blockAt(editor, hit.inside >= 0 ? hit.inside : hit.pos);
-    const dom = b && editor.view.nodeDOM(b.from);
-    if (!dom?.getBoundingClientRect) return;
-    hover = b.from;
-    handle.style.display = 'block';
-    handle.style.top = `${dom.getBoundingClientRect().top - wrap.getBoundingClientRect().top}px`;
-  });
-  handle.onclick = () => blockMenu(editor, handle, hover + 1);
-  handle.ondragstart = (e) => {
-    const sel = NodeSelection.create(editor.state.doc, hover);
-    editor.view.dispatch(editor.state.tr.setSelection(sel));
-    const slice = sel.content();
-    const { dom } = editor.view.serializeForClipboard(slice);
-    e.dataTransfer.setData('text/html', dom.innerHTML);
-    e.dataTransfer.effectAllowed = 'move';
-    editor.view.dragging = { slice, move: true };
-  };
+  const undrag = readOnly ? () => {} : mountDrag(editor, wrap, handle, (el, pos, axis) => (axis ? tableMenu(editor, el, pos, axis) : blockMenu(editor, el, pos, pageId)));
   wrap.addEventListener('click', (e) => { if (e.target === wrap) editor.commands.focus('end'); });
 
   return {
     editor,
-    destroy() { closePopovers(); vv?.removeEventListener('resize', place); vv?.removeEventListener('scroll', place); editor.destroy(); bubble.remove(); toolbar.remove(); document.querySelectorAll('.slash').forEach((x) => x.remove()); },
+    destroy() { undrag(); closePopovers(); vv?.removeEventListener('resize', place); vv?.removeEventListener('scroll', place); editor.destroy(); bubble.remove(); toolbar.remove(); document.querySelectorAll('.slash').forEach((x) => x.remove()); },
   };
 }
 

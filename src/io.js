@@ -11,8 +11,29 @@ async function withEditor(pageId, fn) {
   const e = headless(await store.doc(`p:${pageId}`));
   try { return fn(e); } finally { e.destroy(); }
 }
-export const getContent = (id) => withEditor(id, (e) => ({ json: e.getJSON(), html: e.getHTML(), text: e.getText({ blockSeparator: '\n' }) }));
+export const getRaw = (id) => withEditor(id, (e) => e.getJSON());
 export const setContent = (id, content) => withEditor(id, (e) => e.commands.setContent(content, { emitUpdate: false }));
+
+async function synced(sid) {
+  const e = headless(await store.doc(`s:${sid}`));
+  try { return e.getJSON(); } finally { e.destroy(); }
+}
+async function expand(node) {
+  if (!node.content) return node;
+  const content = [];
+  for (const c of node.content) {
+    if (c.type === 'synced') content.push(...(await synced(c.attrs.sid)).content);
+    else content.push(await expand(c));
+  }
+  return { ...node, content };
+}
+/** Для выгрузки наружу: синхронные блоки подставлены обычным содержимым. */
+export async function getContent(id) {
+  const json = await expand(await getRaw(id));
+  const e = headless(new Y.Doc());
+  try { e.commands.setContent(json, { emitUpdate: false }); return { json, html: e.getHTML(), text: e.getText({ blockSeparator: '\n' }) }; } finally { e.destroy(); }
+}
+const sidsIn = (json) => [...JSON.stringify(json || {}).matchAll(/"sid":"([\w-]+)"/g)].map((m) => m[1]);
 
 export function toMarkdown(node, ctx = {}) {
   const kids = (sep = '') => (node.content || []).map((c, i) => toMarkdown(c, { ...ctx, parent: node.type, i })).join(sep);
@@ -47,7 +68,13 @@ export function toMarkdown(node, ctx = {}) {
       rows.splice(1, 0, `|${' --- |'.repeat(node.content[0].content.length)}`);
       return rows.join('\n');
     }
-    case 'detailsSummary': return `**▸ ${kids()}**`;
+    case 'detailsSummary': return a.level ? `${'#'.repeat(+a.level)} ▸ ${kids()}` : `**▸ ${kids()}**`;
+    case 'mention': return a.kind === 'page' ? `[${store.page(a.ref)?.title || a.label}](#/p/${a.ref})` : a.kind === 'date' ? `@${a.ref.replace('T', ' ')}` : `@${a.label}`;
+    case 'mathBlock': return `$$\n${a.tex}\n$$`;
+    case 'mathInline': return `$${a.tex}$`;
+    case 'bookmark': return `[${a.title || a.url}](${a.url})`;
+    case 'embed': return `[${a.url}](${a.url})`;
+    case 'toc': case 'crumbs': case 'buttonBlock': return '';
     default: return kids('\n\n');
   }
 }
@@ -102,19 +129,23 @@ export async function exportZip() {
 
 const toDataUrl = (blob) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
 export async function exportBackup() {
-  const pages = []; const files = {};
-  for (const p of store.all()) {
-    const content = p.type === 'database' ? null : (await getContent(p.id)).json;
-    const comments = (await store.doc(`p:${p.id}`)).getArray('comments').toArray();
-    pages.push({ ...p, content, comments });
-    for (const url of JSON.stringify([content, p.cover]).match(/\/f\/[\w-]+\/[\w-]+/g) || []) {
+  const pages = []; const files = {}; const blocks = {};
+  const grab = async (json) => {
+    for (const url of JSON.stringify(json).match(/\/f\/[\w-]+\/[\w-]+/g) || []) {
       if (files[url]) continue;
       const r = await fetch(url).catch(() => null);
       if (!r?.ok) throw new Error('Не все файлы доступны — подключись к сети и повтори бэкап');
       files[url] = await toDataUrl(await r.blob());
     }
+  };
+  for (const p of store.all()) {
+    const content = p.type === 'database' ? null : await getRaw(p.id);
+    for (const sid of sidsIn(content)) if (!blocks[sid]) { blocks[sid] = await synced(sid); await grab(blocks[sid]); }
+    const comments = (await store.doc(`p:${p.id}`)).getArray('comments').toArray();
+    pages.push({ ...p, content, comments });
+    await grab([content, p.cover]);
   }
-  download(`whatthenote-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'whatthenote', version: 1, pages, files }), 'application/json');
+  download(`whatthenote-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'whatthenote', version: 1, pages, files, synced: blocks }), 'application/json');
 }
 
 async function restore(data, parent) {
@@ -128,9 +159,17 @@ async function restore(data, parent) {
     for (const [a, b] of ids) s = s.replaceAll(a, b);
     return JSON.parse(s);
   };
+  const sids = new Map(Object.keys(data.synced || {}).map((s) => [s, uid()]));
+  for (const [a, b] of sids) ids.set(a, b);
+  for (const [old, json] of Object.entries(data.synced || {})) {
+    const sid = sids.get(old);
+    store.root.getMap('synced').set(sid, { created: Date.now() });
+    const e = headless(await store.doc(`s:${sid}`));
+    try { e.commands.setContent(remap(json), { emitUpdate: false }); } finally { e.destroy(); }
+  }
   for (const raw of data.pages) {
     const { id, content, comments, ...meta } = remap(raw);
-    meta.parent = ids.size && data.pages.some((p) => ids.get(p.id) === meta.parent) ? meta.parent : parent;
+    meta.parent = data.pages.some((p) => ids.get(p.id) === meta.parent) ? meta.parent : parent;
     const m = new Y.Map(Object.entries(meta));
     store.pages.set(id, m);
     if (content) await setContent(id, content);

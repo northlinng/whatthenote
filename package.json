@@ -1,12 +1,12 @@
 {
   "name": "whatthenote",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "what the note?! — self-hosted offline-first заметки",
   "main": "server/index.js",
   "scripts": {
     "build": "node scripts/build.js",
     "start": "node server/index.js",
-    "test": "npm run build && node test/e2e.js"
+    "test": "npm run build && node test/e2e.js && node test/editor.js"
   },
   "repository": {
     "type": "git",
@@ -37,7 +37,12 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@fontsource-variable/literata": "^6.0.2",
+    "@fontsource-variable/nunito": "^6.0.1",
+    "@fontsource-variable/onest": "^6.0.1",
     "esbuild": "^0.28.2",
+    "katex": "^0.19.4",
     "playwright": "^1.66.1"
   },
   "type": "module",

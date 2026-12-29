@@ -91,6 +91,15 @@ export function ask(title, value = '', placeholder = '') {
     input.focus();
   });
 }
+export function form(title, fields) {
+  return new Promise((resolve) => {
+    const inputs = fields.map((f) => h(f.area ? 'textarea.field' : 'input.field', { name: f.name, placeholder: f.placeholder || '', ...(f.area ? { rows: 4 } : { type: f.type || 'text' }) }));
+    inputs.forEach((el, i) => { el.value = fields[i].value || ''; });
+    const done = (v) => { dismiss(bg); resolve(v); };
+    const bg = modal(title, h('form', { onsubmit: (e) => { e.preventDefault(); done(Object.fromEntries(inputs.map((el) => [el.name, el.value.trim()]))); } }, inputs, h('div.row.end', {}, h('button.btn.primary', {}, 'Готово'))));
+    inputs[0].focus();
+  });
+}
 const EMOJI = '📄 📝 📒 📕 📗 📘 📚 🗂 📅 🗓 ✅ ☑️ 📌 📍 ⭐ 🌟 🔥 💡 🧠 🚀 🎯 🏠 🏢 💼 💻 🖥 📱 ⚙️ 🛠 🔧 🔒 🔑 🌍 🌙 ☀️ 🌈 ❤️ 💜 💙 💚 🧡 🐱 🐶 🦊 🐸 🐙 🦄 🍕 🍔 ☕ 🍺 🎮 🎵 🎬 📷 ✈️ 🚗 💰 📈 📊 🧪 🧬 🐞 💀 👻 🤖 👀 🎉 🏆 ⚡ 🧊 🗿 🤡 💩'.split(' ');
 export function emojiPicker(anchor, onPick) {
   const input = h('input.field', { placeholder: 'или вставь любой эмодзи', onchange: () => { if (input.value) { closePopovers(); onPick(input.value.trim().slice(0, 8)); } } });
