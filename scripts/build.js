@@ -1,0 +1,10 @@
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+fs.rmSync('dist', { recursive: true, force: true });
+fs.cpSync('public', 'dist', { recursive: true });
+await build({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', splitting: false, minify: true, target: ['safari16', 'chrome110', 'firefox115'], outfile: 'dist/app.js' });
+fs.copyFileSync('src/app.css', 'dist/app.css');
+const hash = crypto.createHash('sha256').update(fs.readFileSync('dist/app.js')).update(fs.readFileSync('dist/app.css')).update(fs.readFileSync('dist/index.html')).digest('hex').slice(0, 10);
+fs.writeFileSync('dist/sw.js', fs.readFileSync('dist/sw.js', 'utf8').replace('__VERSION__', hash));
+console.log('build', hash);
