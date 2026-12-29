@@ -21,6 +21,7 @@ const synced = (page) => page.waitForFunction(() => document.getElementById('syn
 try {
   const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const a = await desk.newPage(); watch(a, 'desk');
+  a.on('filechooser', () => {}); // перехват выбора файлов включаем заранее, иначе гонка на слэш-меню
   await a.goto(base);
   await a.fill('[name=name]', 'Норт'); await a.fill('[name=email]', 'n@example.com'); await a.fill('[name=password]', 'password123');
   await a.click('text=Создать аккаунт');
@@ -37,11 +38,11 @@ try {
   await a.waitForSelector('.ProseMirror table'); await a.waitForSelector('ul[data-type=taskList]'); step('слэш-меню: чек-лист и таблица');
   await synced(a);
   const pageUrl = a.url();
-  await a.screenshot({ path: `${shots}/desk-page.png` });
+  await a.waitForTimeout(700); await a.screenshot({ path: `${shots}/desk-page.png` });
 
   await a.click('.nav-item:has-text("Задачи") a');
   await a.waitForSelector('.db-bar');
-  await a.click('.lane >> nth=0 >> text=＋ Создать');
+  await a.click('.lane >> nth=0 >> button.add');
   await a.click('.lane .card >> nth=0');
   await a.waitForSelector('.props .prop');
   await a.fill('.title', 'Купить молоко');
@@ -50,7 +51,7 @@ try {
   await a.fill('.popover input[type=date] >> nth=0', today); await a.click('.popover button:has-text("Ок")');
   await a.click('.crumbs a:has-text("Задачи")');
   await a.waitForSelector('.card:has-text("Купить молоко")'); step('база: доска, свойства, дата');
-  await a.screenshot({ path: `${shots}/desk-board.png` });
+  await a.waitForTimeout(700); await a.screenshot({ path: `${shots}/desk-board.png` });
   for (const v of ['Таблица', 'Календарь']) { await a.click(`.tab:has-text("${v}")`); await a.waitForSelector(v === 'Таблица' ? 'table.db >> text=Купить молоко' : '.month >> text=Купить молоко'); }
   step('виды таблица и календарь');
   await a.click('.nav-link:has-text("Календарь")'); await a.waitForSelector('.cal-page .ev:has-text("Купить молоко")');
@@ -68,10 +69,13 @@ try {
   await b.waitForSelector('.event-card:has-text("Купить молоко")');
   const fits = () => b.evaluate(() => document.querySelector('.content').offsetWidth === innerWidth && document.documentElement.scrollWidth <= innerWidth);
   assert.ok(await fits(), 'главная не влезает в телефон');
-  await b.screenshot({ path: `${shots}/phone-home.png` });
+  await b.waitForTimeout(700); await b.screenshot({ path: `${shots}/phone-home.png` });
   await b.goto(pageUrl); await b.waitForSelector('.ProseMirror >> text=Привет из редактора');
   assert.ok(await fits(), 'страница не влезает в телефон');
   await b.screenshot({ path: `${shots}/phone-page.png` });
+  await b.click('.burger'); await b.waitForTimeout(450); await b.screenshot({ path: `${shots}/phone-drawer.png` }); await b.mouse.click(370, 400);
+  await b.click('.crumb-actions button >> nth=1'); await b.waitForSelector('.popover.sheet'); await b.waitForTimeout(400); await b.screenshot({ path: `${shots}/phone-sheet.png` });
+  await b.keyboard.press('Escape'); await b.waitForSelector('.popover', { state: 'detached' }); step('меню и нижняя шторка на телефоне');
   await b.evaluate(() => navigator.serviceWorker.ready);
   await b.waitForTimeout(1000);
 
@@ -82,7 +86,7 @@ try {
   await b.reload();
   await b.waitForSelector('.ProseMirror >> text=ОФФЛАЙН-ПРАВКА'); step('офлайн: перезагрузка без сети, правка на месте');
   await b.click('.pill a[title="Календарь"]'); await b.waitForSelector('.cal-page .time-grid');
-  await b.screenshot({ path: `${shots}/phone-calendar.png` });
+  await b.waitForTimeout(700); await b.screenshot({ path: `${shots}/phone-calendar.png` });
   await b.click('.pill a[title="ИИ"]'); await b.waitForSelector('.orb'); await b.screenshot({ path: `${shots}/phone-ai.png` });
   await phone.setOffline(false);
   await b.evaluate(() => dispatchEvent(new Event('online')));
@@ -101,7 +105,7 @@ try {
   await a.click('.nav-item:has-text("Таблица") a'); await a.waitForSelector('table.db >> text=Σ 30'); step('импорт md и csv');
   await a.goto(`${base}/#/search`); await a.fill('.field.big', 'уникальноеслово'); await a.waitForSelector('.list-row:has-text("Из маркдауна")'); step('полнотекстовый поиск');
   await a.goto(pageUrl); await a.click('.ProseMirror p >> nth=0'); await a.keyboard.press('End'); await a.keyboard.press('Enter');
-  await a.keyboard.type('/карт'); await a.waitForSelector('.slash'); chooser = a.waitForEvent('filechooser'); await a.keyboard.press('Enter');
+  await a.keyboard.type('/карт'); await a.waitForSelector('.slash .menu-item.on:has-text("Картинка")'); chooser = a.waitForEvent('filechooser'); await a.keyboard.press('Enter');
   await (await chooser).setFiles('public/icons/icon-192.png');
   await a.waitForFunction(() => document.querySelector('.ProseMirror img[src^="/f/"]')?.naturalWidth > 0); await synced(a); step('загрузка картинки');
   await a.goto(`${base}/#/settings`);

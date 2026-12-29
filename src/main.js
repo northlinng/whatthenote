@@ -1,4 +1,5 @@
-import { h, uid, menu, modal, toast, ask, emojiPicker, pickFile, closePopovers, popover } from './ui.js';
+import { h, menu, modal, toast, ask, confirmBox, emojiPicker, pickFile, closePopovers, dismiss } from './ui.js';
+import { icon, pIcon } from './icons.js';
 import { api, store } from './store.js';
 import { mountEditor, mdToHtml, aiMenu } from './editor.js';
 import { renderDatabase, initDatabase, display, editValue, coverStyle, TYPES, rawValue } from './database.js';
@@ -22,11 +23,30 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setT
 const logo = () => h('div.logo', {}, h('img.light', { src: '/icons/logo-light.png', alt: 'what the note?!' }), h('img.dark', { src: '/icons/logo-dark.png', alt: 'what the note?!' }));
 const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
 const name = (p) => p.title || 'Без названия';
-const pageIcon = (p) => p.icon || (p.type === 'database' ? '🗂' : '📄');
+const pageIcon = pIcon;
 const guard = async (fn) => { try { await fn(); } catch (e) { toast(e.message); } };
 
+// свайп от левого края открывает меню, свайп влево закрывает
+let swipeReady = false;
+function swipes() {
+  if (swipeReady) return; swipeReady = true;
+  let x = null; let y = 0;
+  addEventListener('touchstart', (e) => { const t = e.touches[0]; x = document.body.classList.contains('drawer') || t.clientX < 28 ? t.clientX : null; y = t.clientY; }, { passive: true });
+  addEventListener('touchend', (e) => {
+    if (x === null) return;
+    const dx = e.changedTouches[0].clientX - x; const dy = e.changedTouches[0].clientY - y;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) document.body.classList.toggle('drawer', dx > 0);
+  }, { passive: true });
+}
+
+function watchUpdates() {
+  if (!('serviceWorker' in navigator)) return;
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast('Вышло обновление', ['Обновить', () => location.reload()]); });
+  navigator.serviceWorker.register('/sw.js').then((reg) => document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }));
+}
+
 async function boot() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
   navigator.storage?.persist?.();
   try { me = await api('/api/me'); local.set('wtn-me', me); }
   catch (e) { if (e.status === 401) return authScreen(); me = local.get('wtn-me'); if (!me) return authScreen(); }
@@ -85,9 +105,9 @@ function tree(parent, depth = 0) {
     const isOpen = open.has(p.id);
     const current = location.hash === `#/p/${p.id}`;
     return [h(`div.nav-item${current ? '.on' : ''}`, { style: `padding-left:${8 + depth * 14}px` },
-      h('button.twist', { onclick: () => { if (isOpen) open.delete(p.id); else open.add(p.id); local.set('wtn-open', [...open]); paintSidebar(); } }, isOpen ? '▾' : '▸'),
+      h('button.twist', { onclick: () => { if (isOpen) open.delete(p.id); else open.add(p.id); local.set('wtn-open', [...open]); paintSidebar(); } }, icon('chevron', isOpen ? 'turn' : '')),
       h('a', { href: `#/p/${p.id}` }, h('span.mi', {}, pageIcon(p)), h('span.ell', {}, name(p))),
-      store.role === 'viewer' ? null : h('button.row-add', { title: 'Подстраница', onclick: () => { open.add(p.id); local.set('wtn-open', [...open]); go(`#/p/${store.create({ parent: p.id })}`); } }, '＋')),
+      store.role === 'viewer' ? null : h('button.row-add', { title: 'Подстраница', onclick: () => { open.add(p.id); local.set('wtn-open', [...open]); go(`#/p/${store.create({ parent: p.id })}`); } }, icon('plus'))),
     isOpen && depth < 8 ? (tree(p.id, depth + 1).length ? tree(p.id, depth + 1) : h('div.nav-empty', { style: `padding-left:${30 + depth * 14}px` }, 'Пусто внутри')) : null];
   });
 }
@@ -96,24 +116,24 @@ let sidebar;
 function paintSidebar() {
   if (!sidebar) return;
   const scroll = sidebar.querySelector('.nav-scroll')?.scrollTop || 0;
-  const link = (hash, icon, label) => h(`a.nav-link${location.hash === hash ? '.on' : ''}`, { href: hash }, h('span.mi', {}, icon), label);
+  const link = (hash, ic, label) => h(`a.nav-link${location.hash === hash ? '.on' : ''}`, { href: hash }, h('span.mi', {}, icon(ic)), label);
   const favs = store.all().filter((p) => p.fav && store.alive(p));
   sidebar.replaceChildren(
-    h('button.ws-switch', { onclick: (e) => menu(e.currentTarget, [me.user.email, ...me.workspaces.map((w) => [w.icon, `${w.name}${w.id === ws.id ? ' ✓' : ''}`, () => guard(() => openWorkspace(w))]), '-', ['＋', 'Новый воркспейс', newWorkspace], ['🔑', 'Войти по коду', joinWorkspace], ['⎋', 'Выйти', logout]]) }, h('span.mi', {}, ws.icon), h('b.ell', {}, ws.name), h('span.muted', {}, '⌄')),
-    link('#/search', '🔍', 'Поиск'), link('#/home', '🏠', 'Главная'), link('#/calendar', '📅', 'Календарь'), link('#/ai', '✨', 'ИИ'), link('#/settings', '⚙️', 'Настройки'),
+    h('button.ws-switch', { onclick: (e) => menu(e.currentTarget, [me.user.email, ...me.workspaces.map((w) => [w.icon, `${w.name}${w.id === ws.id ? ' ✓' : ''}`, () => guard(() => openWorkspace(w))]), '-', ['＋', 'Новый воркспейс', newWorkspace], ['🔑', 'Войти по коду', joinWorkspace], ['⎋', 'Выйти', logout]]) }, h('span.mi', {}, ws.icon), h('b.ell', {}, ws.name), h('span.muted', {}, icon('down'))),
+    link('#/search', 'search', 'Поиск'), link('#/home', 'home', 'Главная'), link('#/calendar', 'calendar', 'Календарь'), link('#/ai', 'ai', 'ИИ'), link('#/settings', 'settings', 'Настройки'),
     h('div.nav-scroll', {},
       favs.length ? [h('div.nav-title', {}, 'ИЗБРАННОЕ'), favs.map((p) => h('a.nav-link', { href: `#/p/${p.id}` }, h('span.mi', {}, pageIcon(p)), h('span.ell', {}, name(p))))] : null,
       h('div.nav-title', {}, 'СТРАНИЦЫ'), tree(null),
-      store.role === 'viewer' ? null : h('button.nav-link', { onclick: () => go(`#/p/${store.create()}`) }, h('span.mi', {}, '＋'), 'Новая страница'),
-      store.role === 'viewer' ? null : h('button.nav-link', { onclick: (e) => menu(e.currentTarget, ['Шаблоны', ...TEMPLATES.map(([i, l, make]) => [i, l, () => guard(async () => go(`#/p/${await make()}`))])]) }, h('span.mi', {}, '🧩'), 'Шаблоны'),
-      link('#/trash', '🗑', 'Корзина')),
+      store.role === 'viewer' ? null : h('button.nav-link', { onclick: () => go(`#/p/${store.create()}`) }, h('span.mi', {}, icon('plus')), 'Новая страница'),
+      store.role === 'viewer' ? null : h('button.nav-link', { onclick: (e) => menu(e.currentTarget, ['Шаблоны', ...TEMPLATES.map(([i, l, make]) => [i, l, () => guard(async () => go(`#/p/${await make()}`))])]) }, h('span.mi', {}, icon('template')), 'Шаблоны'),
+      link('#/trash', 'trash', 'Корзина')),
     h('div.sync', { id: 'sync', onclick: () => store.kick() }));
   sidebar.querySelector('.nav-scroll').scrollTop = scroll;
   paintStatus();
 }
-const statusText = () => ({ ok: '● Синхронизировано', syncing: '◌ Синхронизация…', offline: '○ Офлайн — всё сохраняется на устройстве', error: `⚠ ${store.statusMsg || 'Ошибка синка'}` }[store.status]);
+const statusText = () => ({ ok: 'Синхронизировано', syncing: 'Синхронизация…', offline: 'Офлайн — всё сохраняется на устройстве', error: store.statusMsg || 'Ошибка синка' }[store.status]);
 function paintStatus() {
-  const el = document.getElementById('sync'); if (el) el.textContent = statusText();
+  const el = document.getElementById('sync'); if (el) { el.textContent = statusText(); el.dataset.s = store.status; }
   document.body.classList.toggle('offline', store.status === 'offline');
 }
 addEventListener('wtn-status', paintStatus);
@@ -121,7 +141,7 @@ addEventListener('wtn-logout', () => { if (me) { me = null; store.close(); teard
 
 async function logout() {
   await store.sync();
-  if (await store.pendingCount() && !confirm('Есть несинхронизированные правки, они пропадут. Всё равно выйти?')) return;
+  if (await store.pendingCount() && !await confirmBox('Есть несинхронизированные правки, они пропадут. Всё равно выйти?', 'Выйти')) return;
   await api('/api/logout', { method: 'POST' }).catch(() => {});
   const wss = me.workspaces; const uidMe = me.user.id;
   store.close(); teardown(); shellOff?.();
@@ -136,18 +156,19 @@ function shell() {
   crumbs = h('div.crumbs');
   main = h('main');
   const drawer = () => document.body.classList.toggle('drawer');
-  const tab = (hash, icon, label) => h('a', { href: hash, title: label, 'data-hash': hash }, icon);
+  const tab = (hash, ic, label) => h('a', { href: hash, title: label, 'data-hash': hash }, icon(ic), h('small', {}, label));
   app.replaceChildren(h('div.shell', {}, sidebar, h('div.scrim', { onclick: drawer }),
-    h('div.content', {}, h('header.top', {}, h('button.icon-btn.burger', { onclick: drawer }, '☰'), crumbs), main),
-    h('div.tabbar', {}, h('div.pill', {}, tab('#/home', '🏠', 'Главная'), tab('#/search', '🔍', 'Поиск'), tab('#/calendar', '📅', 'Календарь'), tab('#/ai', '✨', 'ИИ')),
-      h('button.fab', { title: 'Новая страница', onclick: () => { if (store.role !== 'viewer') go(`#/p/${store.create()}`); } }, '✎'))));
+    h('div.content', {}, h('header.top', {}, h('button.icon-btn.burger', { onclick: drawer, title: 'Меню' }, icon('menu')), crumbs), main),
+    h('div.tabbar', {}, h('div.pill', {}, h('span.blob'), tab('#/home', 'home', 'Главная'), tab('#/search', 'search', 'Поиск'), tab('#/calendar', 'calendar', 'Календарь'), tab('#/ai', 'ai', 'ИИ')),
+      h('button.fab', { title: 'Новая страница', onclick: () => { if (store.role !== 'viewer') go(`#/p/${store.create()}`); } }, icon('edit')))));
+  swipes();
   let timer;
   shellOff = store.on(() => { clearTimeout(timer); timer = setTimeout(paintSidebar, 120); });
   if (!location.hash || location.hash.startsWith('#/invite')) location.hash = '#/home';
   route();
 }
 
-function teardown() { cleanup.forEach((f) => f()); cleanup = []; closePopovers(); document.querySelectorAll('.modal-bg,.ai-float').forEach((x) => x.remove()); }
+function teardown() { cleanup.forEach((f) => f()); cleanup = []; closePopovers(); document.querySelectorAll('.modal-bg,.ai-float').forEach(dismiss); }
 let routeNo = 0;
 async function route() {
   if (!main || !me || !store.db) return;
@@ -156,7 +177,14 @@ async function route() {
   document.body.classList.remove('drawer');
   const [, view, id] = (location.hash || '#/home').split('/');
   main.replaceChildren(); main.scrollTop = 0; main.className = `view-${view}`; crumbs.replaceChildren();
-  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.hash === `#/${view}`));
+  const tabs = [...document.querySelectorAll('.tabbar a')];
+  tabs.forEach((a) => a.classList.toggle('on', a.dataset.hash === `#/${view}`));
+  const at = tabs.findIndex((a) => a.classList.contains('on'));
+  const blob = document.querySelector('.blob');
+  blob.style.transform = `translateX(${Math.max(0, at) * 100}%)`; blob.style.opacity = at < 0 ? 0 : 1;
+  // анимация только при переходе, не на каждой перерисовке от синка
+  main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter');
+  clearTimeout(main.t); main.t = setTimeout(() => main.classList.remove('enter'), 600);
   paintSidebar();
   const views = { p: () => pageView(id, my), home, search, calendar, ai: aiScreen, settings, trash };
   await (views[view] || home)();
@@ -181,20 +209,20 @@ async function pageView(id, my) {
   const comments = h('div.comments');
   const wrap = h(`div.page${page.type === 'database' || page.wide ? '.wide' : ''}`);
   const cover = h('div');
-  const setCover = (a) => menu(a, ['Обложка', ...GRADIENTS.map((g, i) => [h('span.swatch', { style: `background:${g}` }), `Градиент ${i + 1}`, () => store.update(id, { cover: g })]), ['⬆️', 'Своя картинка', async () => { const [f] = await pickFile('image/*'); if (f) store.update(id, { cover: await store.addFile(f) }); }], ['✕', 'Убрать', () => store.update(id, { cover: '' })]]);
+  const setCover = (a) => menu(a, ['Обложка', ...GRADIENTS.map((g, i) => [h('span.swatch', { style: `background:${g}` }), ['Небо', 'Закат', 'Мята', 'Лаванда', 'Ночь', 'Жвачка'][i], () => store.update(id, { cover: g })]), ['⬆️', 'Своя картинка', async () => { const [f] = await pickFile('image/*'); if (f) store.update(id, { cover: await store.addFile(f) }); }], ['✕', 'Убрать', () => store.update(id, { cover: '' })]]);
   const paint = () => {
     const p = store.page(id); if (!p) return;
     cover.className = p.cover ? 'cover' : '';
     cover.style.cssText = p.cover ? coverStyle(p.cover) : '';
     head.replaceChildren(...[
       p.icon ? h('button.page-icon', { onclick: (e) => { if (!ro) emojiPicker(e.currentTarget, (icon) => store.update(id, { icon })); } }, p.icon) : null,
-      ro ? '' : h('div.head-actions', {}, p.icon ? null : h('button', { onclick: (e) => emojiPicker(e.currentTarget, (icon) => store.update(id, { icon })) }, '☺ Иконка'), h('button', { onclick: (e) => setCover(e.currentTarget) }, '🖼 Обложка'))].filter(Boolean));
+      ro ? '' : h('div.head-actions', {}, p.icon ? null : h('button', { onclick: (e) => emojiPicker(e.currentTarget, (icon) => store.update(id, { icon })) }, icon('smile'), 'Иконка'), h('button', { onclick: (e) => setCover(e.currentTarget) }, icon('image'), 'Обложка'))].filter(Boolean));
     if (document.activeElement !== title) { title.value = p.title; requestAnimationFrame(grow); }
     const db = store.page(p.parent);
     props.replaceChildren(...(db?.type === 'database' ? (db.props || []).map((pr) => h('div.prop', {}, h('span.muted', {}, `${TYPES[pr.type][0]} ${pr.name}`), h('button', { onclick: (e) => editValue(e.currentTarget, id, pr, db.id) }, display(p, pr) || h('span.muted', {}, 'Пусто')))) : []));
     const chain = []; for (let x = p; x && chain.length < 8; x = x.parent ? store.page(x.parent) : null) chain.unshift(x);
     const actions = h('div.crumb-actions', {},
-      h('button.icon-btn', { title: 'Избранное', onclick: () => store.update(id, { fav: !p.fav }) }, p.fav ? '★' : '☆'),
+      h('button.icon-btn', { title: 'Избранное', class: p.fav ? 'faved' : '', onclick: () => store.update(id, { fav: !p.fav }) }, icon('star')),
       h('button.icon-btn', { onclick: (e) => menu(e.currentTarget, [
         ['↔', p.wide ? 'Узкая страница' : 'Широкая страница', () => { store.update(id, { wide: !p.wide }); wrap.classList.toggle('wide'); }],
         ['⧉', 'Дублировать', () => guard(async () => go(`#/p/${await duplicate(id)}`))],
@@ -204,8 +232,8 @@ async function pageView(id, my) {
         ['🖨', 'Печать / PDF', () => print()],
         p.type === 'database' ? null : ['📥', 'Импорт внутрь', () => guard(async () => { toast(`Импортировано: ${await importFiles(await pickFile('.md,.txt,.html,.csv,.zip,.json', true), id)}`); })],
         ['🗑', 'В корзину', () => { store.update(id, { trashed: Date.now() }); go('#/home'); }],
-      ]) }, '⋯'));
-    crumbs.replaceChildren(h('div.path', {}, chain.map((x, i) => [i ? h('span.muted', {}, '/') : null, h('a', { href: `#/p/${x.id}` }, `${pageIcon(x)} ${name(x)}`)])), ro ? '' : actions);
+      ]) }, icon('dots')));
+    crumbs.replaceChildren(h('div.path', {}, chain.map((x, i) => [i ? h('span.muted', {}, '/') : null, h('a', { href: `#/p/${x.id}` }, pageIcon(x), h('span.ell', {}, name(x)))])), ro ? '' : actions);
   };
   wrap.append(head, title, props, body, page.type === 'database' ? '' : comments);
   main.append(cover, wrap);
@@ -242,7 +270,7 @@ function events() {
 function calendar() {
   const host = h('div.cal-page');
   main.append(host);
-  crumbs.append(h('div.path', {}, '📅 Календарь'));
+  crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('calendar'), 'Календарь')));
   const draw = () => {
     const all = events();
     const sources = [...new Set(all.map((e) => e.db))].map((id) => store.page(id));
@@ -271,7 +299,7 @@ function home() {
     host.replaceChildren(...[
       h('div.hello', {}, h('div.avatar', {}, me.user.name[0].toUpperCase()), h('div', {}, h('b', {}, `${hello}, ${me.user.name}`), h('div.muted', {}, new Date().toLocaleDateString('ru', { weekday: 'long', day: 'numeric', month: 'long' })))),
       h('div.hero', {}, h('h1', {}, 'Твои мысли,', h('br'), 'what the note?!'),
-        h('form.ask', { onsubmit: (e) => { e.preventDefault(); if (!input.value.trim()) return; sessionStorage.setItem('wtn-q', input.value); go('#/ai'); } }, h('span', {}, '✨'), input, h('button', {}, '➤'))),
+        h('form.ask', { onsubmit: (e) => { e.preventDefault(); if (!input.value.trim()) return; sessionStorage.setItem('wtn-q', input.value); go('#/ai'); } }, h('span', {}, icon('ai')), input, h('button', { title: 'Спросить' }, icon('send')))),
       h('div.sec', {}, h('b', {}, 'Ближайшее'), h('a', { href: '#/calendar' }, 'Календарь')),
       soon.length ? soon.map((e) => h('a.event-card', { href: `#/p/${e.id}` }, h('div', {}, h('b', {}, e.title || 'Без названия'), h('div.muted', {}, name(store.page(e.db)))), h('span.chip', {}, fmtDate(e.start)))) : h('div.muted.pad', {}, 'Пока пусто. Ткни в календарь и добавь.'),
       h('div.sec', {}, h('b', {}, 'Недавнее'), h('a', { href: '#/search' }, 'Всё')),
@@ -282,7 +310,7 @@ function home() {
 }
 
 async function search() {
-  crumbs.append(h('div.path', {}, '🔍 Поиск'));
+  crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('search'), 'Поиск')));
   const results = h('div.list');
   let texts = null; let q = '';
   const draw = () => {
@@ -292,7 +320,7 @@ async function search() {
       const at = text.toLowerCase().indexOf(needle);
       return (p.title.toLowerCase().includes(needle) || (needle && at >= 0)) && { p, snippet: needle && at >= 0 ? text.slice(Math.max(0, at - 40), at + 80) : '' };
     }).filter(Boolean).sort((a, b) => b.p.updated - a.p.updated).slice(0, 60);
-    results.replaceChildren(...found.map(({ p, snippet }) => h('a.list-row', { href: `#/p/${p.id}` }, h('div', {}, h('div', {}, `${pageIcon(p)} ${name(p)}`), h('small.muted', {}, snippet)))), ...(found.length ? [] : [h('div.empty', {}, 'Ничего не нашлось')]));
+    results.replaceChildren(...found.map(({ p, snippet }) => h('a.list-row', { href: `#/p/${p.id}` }, h('div', {}, h('div.with-ic', {}, pageIcon(p), name(p)), h('small.muted', {}, snippet)))), ...(found.length ? [] : [h('div.empty', {}, 'Ничего не нашлось')]));
   };
   const input = h('input.field.big', { placeholder: 'Искать по всему воркспейсу…', oninput: () => { q = input.value; draw(); } });
   main.append(h('div.page', {}, input, results));
@@ -314,7 +342,7 @@ async function context(query) {
   return scored.sort((a, b) => b.score - a.score || b.p.updated - a.p.updated).slice(0, 8).map((s) => `## ${name(s.p)}\n${s.text.slice(0, 2500)}`).join('\n\n');
 }
 function aiScreen() {
-  crumbs.append(h('div.path', {}, '✨ ИИ'));
+  crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('ai'), 'ИИ')));
   const log = h('div.chat');
   const input = h('textarea', { placeholder: 'Спроси что угодно…', rows: 1, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); send(); } } });
   let useNotes = true; let busy = false; const abort = new AbortController();
@@ -343,25 +371,25 @@ function aiScreen() {
   }
   main.append(h('div.ai-screen', {}, log, h('div.ai-input', {},
     h('label.muted', {}, h('input', { type: 'checkbox', checked: true, onchange: (e) => { useNotes = e.target.checked; } }), ' Видит мои заметки'),
-    h('div.ask', {}, input, h('button', { onclick: send }, '➤')))));
+    h('div.ask', {}, input, h('button', { onclick: send, title: 'Отправить' }, icon('send'))))));
   paint();
   const q = sessionStorage.getItem('wtn-q'); if (q) { sessionStorage.removeItem('wtn-q'); input.value = q; send(); }
 }
 
 function trash() {
-  crumbs.append(h('div.path', {}, '🗑 Корзина'));
+  crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('trash'), 'Корзина')));
   const host = h('div.page'); main.append(host);
   const draw = () => {
     const list = store.all().filter((p) => p.trashed).sort((a, b) => b.trashed - a.trashed);
-    host.replaceChildren(h('h1', {}, 'Корзина'), h('div.list', {}, list.map((p) => h('div.list-row', {}, h('a', { href: `#/p/${p.id}` }, `${pageIcon(p)} ${name(p)}`), h('span.row', {},
+    host.replaceChildren(h('h1', {}, 'Корзина'), h('div.list', {}, list.map((p) => h('div.list-row', {}, h('a.with-ic', { href: `#/p/${p.id}` }, pageIcon(p), name(p)), h('span.row', {},
       h('button.btn', { onclick: () => store.update(p.id, { trashed: 0, ...(p.parent && !(store.page(p.parent) && store.alive(store.page(p.parent))) ? { parent: null } : {}) }) }, 'Вернуть'),
-      h('button.btn.danger', { onclick: () => { if (confirm('Удалить навсегда вместе с подстраницами?')) store.destroy(p.id); } }, 'Удалить'))))), list.length ? '' : h('div.empty', {}, 'Пусто'));
+      h('button.btn.danger', { onclick: async () => { if (await confirmBox('Удалить навсегда вместе с подстраницами?', 'Удалить')) store.destroy(p.id); } }, 'Удалить'))))), list.length ? '' : h('div.empty', {}, 'Пусто'));
   };
   draw(); cleanup.push(store.on(draw));
 }
 
 async function settings() {
-  crumbs.append(h('div.path', {}, '⚙️ Настройки'));
+  crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('settings'), 'Настройки')));
   const owner = store.role === 'owner';
   const aiBox = h('div.section'); const membersBox = h('div.section');
   const section = (title, ...kids) => h('div.section', {}, h('h3', {}, title), ...kids);
@@ -398,4 +426,5 @@ async function settings() {
   }).catch(() => aiBox.replaceChildren(h('h3', {}, 'ИИ'), h('p.muted', {}, 'Нужна сеть')));
 }
 
+watchUpdates();
 boot().catch((e) => { console.error(e); app.textContent = `Не завелось: ${e.message}`; });

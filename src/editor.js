@@ -15,6 +15,7 @@ import { common, createLowlight } from 'lowlight';
 import { marked } from 'marked';
 import { h, menu, ask, pickFile, toast, closePopovers } from './ui.js';
 import { store } from './store.js';
+import { icon } from './icons.js';
 import { aiStream, aiErrorText } from './ai.js';
 
 const lowlight = createLowlight(common);
@@ -228,8 +229,8 @@ function blockMenu(editor, anchor, pos) {
   ]);
 }
 
-const COLORS = ['#787774', '#d44c47', '#cb912f', '#448361', '#337ea9', '#9065b0'];
-const MARKERS = ['#ffe2dd', '#fdecc8', '#dbeddb', '#d3e5ef', '#e8deee'];
+const COLORS = [['#787774', 'Серый'], ['#d44c47', 'Красный'], ['#cb912f', 'Жёлтый'], ['#448361', 'Зелёный'], ['#337ea9', 'Синий'], ['#9065b0', 'Фиолетовый']];
+const MARKERS = [['#ffe2dd', 'Розовый фон'], ['#fdecc8', 'Жёлтый фон'], ['#dbeddb', 'Зелёный фон'], ['#d3e5ef', 'Голубой фон'], ['#e8deee', 'Сиреневый фон']];
 
 export function mountEditor(host, pageId, doc, readOnly) {
   const anchor = h('span.slash-anchor');
@@ -262,16 +263,16 @@ export function mountEditor(host, pageId, doc, readOnly) {
     btn(h('u', {}, 'U'), () => editor.chain().focus().toggleUnderline().run()), btn(h('s', {}, 'S'), () => editor.chain().focus().toggleStrike().run()),
     btn('<>', () => editor.chain().focus().toggleCode().run()),
     btn('🔗', async () => { const u = await ask('Ссылка (пусто — убрать)', editor.getAttributes('link').href || ''); if (u && /^(https?:\/\/|mailto:|#)/i.test(u)) editor.chain().focus().setLink({ href: u }).run(); else editor.chain().focus().unsetLink().run(); }),
-    btn('A', (a) => menu(a, ['Цвет текста', ...COLORS.map((x) => [h('span', { style: `color:${x}` }, 'A'), x, () => editor.chain().focus().setColor(x).run()]), ['A', 'Обычный', () => editor.chain().focus().unsetColor().run()], 'Фон', ...MARKERS.map((x) => [h('span', { style: `background:${x}` }, '　'), x, () => editor.chain().focus().setHighlight({ color: x }).run()]), ['∅', 'Без фона', () => editor.chain().focus().unsetHighlight().run()]]), 'Цвет'),
+    btn('A', (a) => menu(a, ['Цвет текста', ...COLORS.map(([x, label]) => [h('span', { style: `color:${x}` }, 'A'), label, () => editor.chain().focus().setColor(x).run()]), ['A', 'Обычный', () => editor.chain().focus().unsetColor().run()], 'Фон', ...MARKERS.map(([x, label]) => [h('span.swatch', { style: `background:${x}` }), label, () => editor.chain().focus().setHighlight({ color: x }).run()]), ['∅', 'Без фона', () => editor.chain().focus().unsetHighlight().run()]]), 'Цвет'),
   ];
   bubble.append(...marks(), btn('✨ ИИ', (a) => aiMenu(editor, a)));
   toolbar.append(
-    btn('＋', (a) => menu(a, list.map(([i, l, , fn]) => [i, l, () => fn(editor, anchor)])), 'Блок'),
-    btn('✨', (a) => aiMenu(editor, a)), btn('☑', () => editor.chain().focus().toggleTaskList().run()),
-    btn('⇥', () => editor.chain().focus().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run()),
-    btn('⇤', () => editor.chain().focus().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run()),
-    ...marks(), btn('⋯', (a) => blockMenu(editor, a)), btn('↶', () => editor.commands.undo()), btn('↷', () => editor.commands.redo()),
-    btn('⌄', () => editor.commands.blur()),
+    btn(icon('plus'), (a) => menu(a, list.map(([i, l, , fn]) => [i, l, () => fn(editor, anchor)])), 'Блок'),
+    btn(icon('ai'), (a) => aiMenu(editor, a), 'ИИ'), btn(icon('check'), () => editor.chain().focus().toggleTaskList().run()),
+    btn(icon('indent'), () => editor.chain().focus().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run()),
+    btn(icon('outdent'), () => editor.chain().focus().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run()),
+    ...marks(), btn(icon('dots'), (a) => blockMenu(editor, a)), btn(icon('undo'), () => editor.commands.undo()), btn(icon('redo'), () => editor.commands.redo()),
+    btn(icon('down'), () => editor.commands.blur()),
   );
   function paintBubble() {
     const { from, to, node } = editor.state.selection;

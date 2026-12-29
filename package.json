@@ -1,6 +1,6 @@
 {
   "name": "whatthenote",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "what the note?! — self-hosted offline-first заметки",
   "main": "server/index.js",
   "scripts": {

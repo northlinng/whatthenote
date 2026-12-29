@@ -1,4 +1,5 @@
 import { h } from './ui.js';
+import { icon } from './icons.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 export const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -22,7 +23,7 @@ export function calendarView(items, state, { onOpen, onCreate, rerender }) {
     h('select.field.small', { onchange: (e) => { state.mode = e.target.value; rerender(); } },
       [['days', narrow ? '3 дня' : '5 дней'], ['week', 'Неделя'], ['month', 'Месяц']].map(([v, l]) => h('option', { value: v, selected: state.mode === v }, l))),
     h('button.btn', { onclick: () => shift(0) }, 'Сегодня'),
-    h('button.icon-btn', { onclick: () => shift(-1) }, '‹'), h('button.icon-btn', { onclick: () => shift(1) }, '›'));
+    h('button.icon-btn', { onclick: () => shift(-1), title: 'Назад' }, icon('left')), h('button.icon-btn', { onclick: () => shift(1), title: 'Вперёд' }, icon('chevron')));
   const on = (day) => items.filter((i) => i.start.slice(0, 10) <= day && (i.end || i.start).slice(0, 10) >= day).sort((a, b) => a.start.localeCompare(b.start));
   const chip = (i, extra = {}) => h(`button.ev.c-${i.color || 'blue'}`, { onclick: (e) => { e.stopPropagation(); onOpen(i.id); }, ...extra }, i.title || 'Без названия');
   const today = ymd(new Date());

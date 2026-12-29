@@ -1,3 +1,13 @@
+import { icon, icon as svg } from './icons.js';
+
+const phone = () => innerWidth <= 760;
+// даём проиграть анимацию ухода и только потом убираем из DOM
+export function dismiss(el) {
+  if (!el || el.classList.contains('out')) return;
+  el.classList.add('out');
+  setTimeout(() => el.remove(), 170);
+}
+
 export function h(tag, attrs = {}, ...kids) {
   const [name, ...cls] = tag.split('.');
   const el = document.createElement(name || 'div');
@@ -16,12 +26,12 @@ export function h(tag, attrs = {}, ...kids) {
 export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 
 let layers = [];
-export function closePopovers(from = 0) { layers.splice(from).forEach((l) => l.remove()); }
+export function closePopovers(from = 0) { layers.splice(from).forEach(dismiss); }
 document.addEventListener('pointerdown', (e) => {
   const i = layers.findLastIndex((l) => l.contains(e.target));
   if (!e.target.closest('.modal-bg')) closePopovers(i + 1);
 }, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (layers.length) closePopovers(layers.length - 1); else document.querySelector('.modal-bg:last-of-type')?.remove(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (layers.length) closePopovers(layers.length - 1); else dismiss(document.querySelector('.modal-bg:last-of-type')); } });
 
 export function popover(anchor, content) {
   const depth = layers.findIndex((l) => l.contains(anchor));
@@ -29,38 +39,54 @@ export function popover(anchor, content) {
   const el = h('div.popover', {}, content);
   document.body.append(el);
   layers.push(el);
+  if (phone()) {
+    el.classList.add('sheet');
+    // над клавиатурой iOS
+    const vv = window.visualViewport;
+    const place = () => { if (!el.isConnected) return vv.removeEventListener('resize', place); el.style.bottom = `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`; };
+    vv?.addEventListener('resize', place);
+    return el;
+  }
   const r = anchor.getBoundingClientRect();
-  const vh = window.visualViewport?.height || innerHeight;
   el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`;
   const below = r.bottom + 4;
-  el.style.top = `${below + el.offsetHeight > vh - 8 ? Math.max(8, Math.min(r.top, vh) - el.offsetHeight - 4) : below}px`;
+  const flip = below + el.offsetHeight > innerHeight - 8;
+  el.style.top = `${flip ? Math.max(8, r.top - el.offsetHeight - 4) : below}px`;
+  if (flip) el.classList.add('up');
   return el;
 }
+const MENU_ICONS = { '↔': 'wide', '⧉': 'copy', '📂': 'move', '⬇️': 'download', '⬆️': 'upload', '📥': 'upload', '🖨': 'print', '🗑': 'trash', '↑': 'up', '↓': 'arrowDown', '✎': 'edit', '＋': 'plus', '✕': 'close', '🔑': 'key', '⎋': 'logout' };
 // items: [icon, label, fn] | '-' | string-заголовок
 export function menu(anchor, items) {
   return popover(anchor, items.filter(Boolean).map((it) => {
     if (it === '-') return h('hr');
     if (typeof it === 'string') return h('div.menu-title', {}, it);
     const [icon, label, fn] = it;
-    return h('button.menu-item', { onclick: (e) => { e.stopPropagation(); closePopovers(); fn(); } }, h('span.mi', {}, icon), label);
+    return h('button.menu-item', { onclick: (e) => { e.stopPropagation(); closePopovers(); fn(); } }, h('span.mi', {}, typeof icon === 'string' && MENU_ICONS[icon] ? svg(MENU_ICONS[icon]) : icon), label);
   }));
 }
 export function modal(title, content) {
   closePopovers();
-  const bg = h('div.modal-bg', { onclick: (e) => { if (e.target === bg) bg.remove(); } });
-  bg.append(h('div.modal', {}, h('div.modal-head', {}, h('b', {}, title), h('button.icon-btn', { onclick: () => bg.remove() }, '✕')), h('div.modal-body', {}, content)));
+  const bg = h('div.modal-bg', { onclick: (e) => { if (e.target === bg) dismiss(bg); } });
+  bg.append(h('div.modal', {}, h('div.modal-head', {}, h('b', {}, title), h('button.icon-btn', { onclick: () => dismiss(bg) }, icon('close'))), h('div.modal-body', {}, content)));
   document.body.append(bg);
   return bg;
 }
-export function toast(msg) {
-  const el = h('div.toast', {}, msg);
+export function toast(msg, action) {
+  const el = h('div.toast', {}, msg, action ? h('button', { onclick: action[1] }, action[0]) : null);
   document.body.append(el);
-  setTimeout(() => el.remove(), 3500);
+  if (!action) setTimeout(() => dismiss(el), 3500);
+}
+export function confirmBox(title, ok = 'Да') {
+  return new Promise((resolve) => {
+    const done = (v) => { dismiss(bg); resolve(v); };
+    const bg = modal(title, h('div.row.end', {}, h('button.btn', { onclick: () => done(false) }, 'Отмена'), h('button.btn.primary', { onclick: () => done(true) }, ok)));
+  });
 }
 export function ask(title, value = '', placeholder = '') {
   return new Promise((resolve) => {
     const input = h('input.field', { value, placeholder });
-    const done = (v) => { bg.remove(); resolve(v); };
+    const done = (v) => { dismiss(bg); resolve(v); };
     const bg = modal(title, h('form', { onsubmit: (e) => { e.preventDefault(); done(input.value.trim()); } }, input, h('button.btn.primary', {}, 'Готово')));
     input.focus();
   });
@@ -76,7 +102,10 @@ export function download(name, data, type = 'application/octet-stream') {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
+// инпут держим в DOM, пока открыт выбор: оторванный браузер может потерять вместе с результатом
 export const pickFile = (accept, multiple = false) => new Promise((resolve) => {
-  const i = h('input', { type: 'file', accept, multiple, onchange: () => resolve([...i.files]) });
+  document.querySelectorAll('input.picker').forEach((x) => x.remove());
+  const i = h('input.picker.hidden', { type: 'file', accept, multiple, onchange: () => { i.remove(); resolve([...i.files]); } });
+  document.body.append(i);
   i.click();
 });

@@ -1,5 +1,6 @@
 import { h, uid, menu, popover, ask, closePopovers, toast, download } from './ui.js';
 import { store } from './store.js';
+import { icon, pIcon } from './icons.js';
 import { calendarView, fmtDate } from './calendar.js';
 
 export const TYPES = { text: ['≡', 'Текст'], number: ['#', 'Число'], select: ['◉', 'Выбор'], multi: ['☰', 'Мультивыбор'], status: ['◐', 'Статус'], date: ['📅', 'Дата'], check: ['☑', 'Чекбокс'], url: ['🔗', 'Ссылка'], email: ['@', 'Email'], phone: ['☎', 'Телефон'], person: ['👤', 'Люди'], relation: ['↗', 'Связь'], created: ['🕓', 'Создано'], updated: ['🕓', 'Изменено'] };
@@ -140,10 +141,10 @@ export function renderDatabase(host, dbId) {
         return h('div.lane', { ondragover: (e) => e.preventDefault(), ondrop: (e) => { const id = e.dataTransfer.getData('wtn-row'); if (id) store.update(id, { [`p:${group.id}`]: o.id }); } },
           h('div.lane-head', {}, tag(o), h('span.muted', {}, list.length)),
           list.map((r) => { const c = card(r); c.append(h('button.move', { title: 'Переместить', onclick: (e) => { e.stopPropagation(); menu(e.currentTarget, ['Переместить в', ...(group.options || []).map((x) => ['→', x.name, () => store.update(r.id, { [`p:${group.id}`]: x.id })])]); } }, '⇄')); return c; }),
-          h('button.add', { onclick: () => newRow({ [`p:${group.id}`]: o.id }) }, '＋ Создать'));
+          h('button.add', { onclick: () => newRow({ [`p:${group.id}`]: o.id }) }, icon('plus'), 'Создать'));
       }));
     } else if (view.type === 'list') {
-      body = h('div.list', {}, rows.map((r) => h('div.list-row', { onclick: () => open(r.id) }, h('span', {}, `${r.icon || '📄'} ${r.title || 'Без названия'}`), h('span.list-props', {}, props.map((p) => (textValue(r, p) ? display(r, p) : null))))));
+      body = h('div.list', {}, rows.map((r) => h('div.list-row', { onclick: () => open(r.id) }, h('span.with-ic', {}, pIcon(r), r.title || 'Без названия'), h('span.list-props', {}, props.map((p) => (textValue(r, p) ? display(r, p) : null))))));
     } else if (view.type === 'gallery') {
       body = h('div.gallery', {}, rows.map(card));
     } else {
