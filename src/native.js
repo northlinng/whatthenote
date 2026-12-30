@@ -43,6 +43,8 @@ function contextAt(target, anchor) {
 }
 
 export function initNative() {
+  // navigator.standalone есть только у Safari на iOS
+  document.documentElement.classList.toggle('ios-app', navigator.standalone === true);
   addEventListener('contextmenu', (e) => {
     if (e.shiftKey || e.defaultPrevented) return;
     if (matchMedia('(pointer: coarse)').matches) return;

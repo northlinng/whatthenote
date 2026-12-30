@@ -445,5 +445,9 @@ body.moving{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .db .title-cell{white-space:nowrap}.db .title-cell .open{margin-left:10px}
 .dbview .db-bar{gap:6px}.dbview .db-bar .btn,.dbview .db-bar .tab{padding:5px 11px;font-size:13px}
 
+/* iOS с домашнего экрана: 100% и 100dvh короче экрана на статус-бар, а 100vh — ровно экран */
+html.ios-app,html.ios-app body,html.ios-app #app,html.ios-app .shell{height:100vh}
+@media(max-width:760px){html.ios-app .sidebar,html.ios-app .scrim{height:100vh;bottom:auto}.tabbar{padding-bottom:max(10px,calc(env(safe-area-inset-bottom) - 12px))}}
+
 @media print{.wall,.chats,.ai-input{display:none!important}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
