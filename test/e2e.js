@@ -87,7 +87,7 @@ try {
   await b.waitForSelector('.ProseMirror >> text=ОФФЛАЙН-ПРАВКА'); step('офлайн: перезагрузка без сети, правка на месте');
   await b.click('.pill a[title="Календарь"]'); await b.waitForSelector('.cal-page .time-grid');
   await b.waitForTimeout(700); await b.screenshot({ path: `${shots}/phone-calendar.png` });
-  await b.click('.pill a[title="ИИ"]'); await b.waitForSelector('.orb'); await b.screenshot({ path: `${shots}/phone-ai.png` });
+  await b.click('.pill a[title="ИИ"]'); await b.waitForSelector('.ai-empty'); await b.screenshot({ path: `${shots}/phone-ai.png` });
   await phone.setOffline(false);
   await b.evaluate(() => dispatchEvent(new Event('online')));
   await a.goto(pageUrl); await a.waitForSelector('.ProseMirror >> text=ОФФЛАЙН-ПРАВКА', { timeout: 40000 }); step('после сети правка доехала до компа');
@@ -97,7 +97,7 @@ try {
   await b.goto(pageUrl); await b.waitForFunction(() => document.querySelector('.title')?.value === 'Переименовано'); step('живой синк');
 
   // импорт, картинка, поиск, экспорт
-  await a.goto(`${base}/#/settings`);
+  await a.goto(`${base}/#/settings/data`);
   let chooser = a.waitForEvent('filechooser'); await a.click('text=Выбрать файлы');
   await (await chooser).setFiles([{ name: 'Импорт.md', mimeType: 'text/markdown', buffer: Buffer.from('# Из маркдауна\n\n- [x] готово\n\n<img src=x onerror="window.pwned=1">\n\nуникальноеслово') }, { name: 'Таблица.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,Цена,Дата\nА,10,2026-01-05\nБ,20,2026-02-06') }]);
   await a.waitForSelector('.toast:has-text("Импортировано: 2")');
@@ -108,7 +108,7 @@ try {
   await a.keyboard.type('/карт'); await a.waitForSelector('.slash .menu-item.on:has-text("Картинка")'); chooser = a.waitForEvent('filechooser'); await a.keyboard.press('Enter');
   await (await chooser).setFiles('public/icons/icon-192.png');
   await a.waitForFunction(() => document.querySelector('.ProseMirror img[src^="/f/"]')?.naturalWidth > 0); await synced(a); step('загрузка картинки');
-  await a.goto(`${base}/#/settings`);
+  await a.goto(`${base}/#/settings/data`);
   for (const [label, file] of [['Полный бэкап', 'backup.json'], ['Markdown + CSV', 'export.zip']]) {
     const dl = a.waitForEvent('download'); await a.click(`text=${label}`); await (await dl).saveAs(path.join(data, file));
   }
@@ -119,18 +119,18 @@ try {
   await a.waitForFunction((n) => document.querySelectorAll('.nav-item').length > n, before);
   chooser = a.waitForEvent('filechooser'); await a.click('text=Выбрать файлы'); await (await chooser).setFiles(path.join(data, 'backup.json'));
   await a.waitForSelector(`.toast:has-text("Импортировано: ${backup.pages.length}")`); step('повторный импорт своих же экспортов');
-  await a.click('text=Тёмная'); await a.goto(pageUrl); await a.waitForSelector('.ProseMirror'); await a.screenshot({ path: `${shots}/desk-dark.png` });
+  await a.goto(`${base}/#/settings/look`); await a.click('text=Тёмная'); await a.goto(pageUrl); await a.waitForSelector('.ProseMirror'); await a.screenshot({ path: `${shots}/desk-dark.png` });
 
   // ИИ через фейковый OpenAI-совместимый провайдер
   const http = await import('node:http');
   const fake = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end('data: {"choices":[{"delta":{"content":"Ответ "}}]}\n\ndata: {"choices":[{"delta":{"content":"нейронки"}}]}\n\ndata: [DONE]\n\n'); }).listen(3457);
-  await a.goto(`${base}/#/settings`);
-  const aiBox = a.locator('.section:has(h3:text-is("ИИ"))');
+  await a.goto(`${base}/#/settings/ai`);
+  const aiBox = a.locator('.card-box:has(h3:text-is("Подключение"))');
   await aiBox.locator('select').selectOption('custom');
   await aiBox.locator('input[placeholder^="Модель"]').fill('fake');
   await aiBox.locator('input[placeholder^="Base URL"]').fill('http://localhost:3457/v1');
   await aiBox.locator('text=Сохранить').click(); await a.waitForSelector('.toast:has-text("Сохранено")');
-  await a.goto(`${base}/#/ai`); await a.fill('.ai-input textarea', 'что по задачам?'); await a.click('.ai-input .ask button');
+  await a.goto(`${base}/#/ai`); await a.fill('.ai-input textarea', 'что по задачам?'); await a.click('.ai-input .send');
   await a.waitForSelector('.msg.assistant:has-text("Ответ нейронки")'); fake.close(); step('ИИ: стрим доходит до чата');
 
   // чужие не пролезут

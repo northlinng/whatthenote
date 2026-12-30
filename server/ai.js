@@ -28,20 +28,19 @@ export async function aiModels(settings) {
   return ((await r.json()).data || []).map((m) => m.id);
 }
 
-export async function aiChat(settings, { system, messages }, res) {
+/** Гонит ответ модели в onText. Живёт, пока жив signal, а не соединение с браузером. */
+export async function aiRun(settings, { system, messages }, signal, onText) {
   const c = config(settings);
   if (!c.model) throw fail(400, 'Выбери модель в Настройки → ИИ');
-  const abort = new AbortController();
-  res.on('close', () => abort.abort());
   const r = await fetch(`${c.base}/${c.anthropic ? 'messages' : 'chat/completions'}`, {
-    method: 'POST', headers: c.headers, signal: abort.signal,
+    method: 'POST', headers: c.headers, signal,
     body: JSON.stringify(c.anthropic
-      ? { model: c.model, max_tokens: 4096, system, messages, stream: true }
+      ? { model: c.model, max_tokens: +process.env.AI_MAX_TOKENS || 32000, system, messages, stream: true }
       : { model: c.model, stream: true, messages: [{ role: 'system', content: system }, ...messages] }),
   }).catch(() => { throw fail(502, 'Не достучался до провайдера ИИ'); });
   if (!r.ok) throw fail(502, `ИИ ${r.status}: ${(await r.text()).slice(0, 300)}`);
-  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
   let buf = '';
+  let cut = false;
   const dec = new TextDecoder();
   for await (const chunk of r.body) {
     buf += dec.decode(chunk, { stream: true });
@@ -51,10 +50,20 @@ export async function aiChat(settings, { system, messages }, res) {
       if (!line.startsWith('data:')) continue;
       try {
         const d = JSON.parse(line.slice(5));
+        if (d.delta?.stop_reason === 'max_tokens' || d.choices?.[0]?.finish_reason === 'length') cut = true;
         const text = c.anthropic ? d.delta?.text : d.choices?.[0]?.delta?.content;
-        if (text) res.write(text);
+        if (text) onText(text);
       } catch { /* [DONE] и прочий шум */ }
     }
   }
-  res.end();
+  return { cut };
+}
+
+/** Для ИИ внутри редактора: стрим прямо в ответ. */
+export async function aiChat(settings, body, res) {
+  const abort = new AbortController();
+  res.on('close', () => abort.abort());
+  const head = () => { if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); };
+  await aiRun(settings, body, abort.signal, (t) => { head(); res.write(t); });
+  head(); res.end();
 }

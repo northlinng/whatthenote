@@ -3,6 +3,7 @@ import { Extension } from '@tiptap/core';
 import Suggestion from '@tiptap/suggestion';
 import { PluginKey } from '@tiptap/pm/state';
 import { h } from './ui.js';
+import { glyph } from './icons.js';
 
 export const suggest = (name, char, items, run, extra = {}) => Extension.create({
   name,
@@ -14,7 +15,7 @@ export const suggest = (name, char, items, run, extra = {}) => Extension.create(
       render: () => {
         let el; let index = 0; let props;
         const paint = () => {
-          el.replaceChildren(...props.items.map((it, i) => h(`button.menu-item${i === index ? '.on' : ''}`, { onmousedown: (e) => { e.preventDefault(); props.command(it); } }, h('span.mi', {}, it[0]), h('span.ell', {}, it[1]))));
+          el.replaceChildren(...props.items.map((it, i) => h(`button.menu-item${i === index ? '.on' : ''}`, { onmousedown: (e) => { e.preventDefault(); props.command(it); } }, h('span.mi', {}, glyph(it[0])), h('span.ell', {}, it[1]))));
           el.classList.toggle('hidden', !props.items.length);
           el.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
           const r = props.clientRect?.();

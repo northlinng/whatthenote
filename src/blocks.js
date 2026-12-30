@@ -1,4 +1,5 @@
 // Все блоки редактора сверх StarterKit.
+import { renderDatabase } from './database.js';
 import { Editor, Node, Extension, InputRule, mergeAttributes } from '@tiptap/core';
 import Image from '@tiptap/extension-image';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
@@ -345,5 +346,27 @@ export const SyncedBlock = Node.create({
       });
       return { dom, stopEvent: () => true, ignoreMutation: () => true, destroy: () => { dead = true; inner?.destroy(); } };
     };
+  },
+});
+
+// живой вид базы прямо на странице: тот же компонент, что и на странице самой базы
+export const DbView = Node.create({
+  name: 'dbView', group: 'block', atom: true, selectable: true, draggable: false,
+  addAttributes: () => ({ id: { default: '', parseHTML: (el) => el.getAttribute('data-id'), renderHTML: (a) => ({ 'data-id': a.id }) } }),
+  parseHTML: () => [{ tag: 'div[data-dbview]' }],
+  renderHTML: ({ HTMLAttributes: a }) => ['div', { ...a, 'data-dbview': '' }, ['a', { href: `#/p/${a['data-id']}` }, 'База данных']],
+  addNodeView: () => ({ node }) => {
+    const id = node.attrs.id;
+    const title = h('a.dbview-title', { href: `#/p/${id}` });
+    const body = h('div');
+    const dom = h('div.dbview', { contenteditable: 'false' }, title, body);
+    let off = null; let offTitle = null;
+    const db = store.pages && store.page(id);
+    if (db?.type === 'database' && db.views) {
+      const paint = () => { const p = store.page(id); title.textContent = p ? `${p.icon || '🗂'} ${p.title || 'Без названия'}` : 'База удалена'; };
+      paint(); offTitle = store.on(paint);
+      off = renderDatabase(body, id);
+    } else title.textContent = 'База не найдена';
+    return { dom, stopEvent: () => true, ignoreMutation: () => true, destroy: () => { off?.(); offTitle?.(); } };
   },
 });

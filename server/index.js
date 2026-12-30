@@ -1,11 +1,11 @@
-// what the note?! — сервер: статика, аккаунты, воркспейсы, синк Yjs, файлы, прокси ИИ.
+// masterplan — сервер: статика, аккаунты, воркспейсы, синк Yjs, файлы, прокси ИИ.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import * as Y from 'yjs';
-import { aiChat, aiModels } from './ai.js';
+import { aiChat, aiRun, aiModels } from './ai.js';
 import { unfurl } from './unfurl.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -26,7 +26,15 @@ CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY,ws TEXT REFERENCES work
 CREATE TABLE IF NOT EXISTS updates(seq INTEGER PRIMARY KEY AUTOINCREMENT,ws TEXT REFERENCES workspaces(id) ON DELETE CASCADE,doc TEXT,data BLOB);
 CREATE INDEX IF NOT EXISTS updates_ws ON updates(ws,seq);
 CREATE INDEX IF NOT EXISTS updates_doc ON updates(ws,doc);
+CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,user TEXT REFERENCES users(id) ON DELETE CASCADE,ws TEXT REFERENCES workspaces(id) ON DELETE CASCADE,title TEXT,updated INT);
+CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY AUTOINCREMENT,chat TEXT REFERENCES chats(id) ON DELETE CASCADE,role TEXT,content TEXT,status TEXT,done TEXT);
+CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat,seq);
 CREATE TABLE IF NOT EXISTS files(id TEXT,ws TEXT REFERENCES workspaces(id) ON DELETE CASCADE,type TEXT,name TEXT,PRIMARY KEY(ws,id));`);
+
+// колонки из 2.0: старые базы доезжают сами
+const have = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+for (const col of ['username', 'profile', 'prefs', 'avatar', 'wallpaper']) if (!have.has(col)) db.exec(`ALTER TABLE users ADD COLUMN ${col} TEXT`);
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username) WHERE username IS NOT NULL');
 
 const q = (sql, ...a) => db.prepare(sql).all(...a);
 const one = (sql, ...a) => db.prepare(sql).get(...a);
@@ -77,8 +85,10 @@ function createWorkspace(user, name, icon = '🏠') {
   run('INSERT INTO members VALUES(?,?,?)', ws, user, 'owner');
   return ws;
 }
+const parse = (s) => { try { return JSON.parse(s) || {}; } catch { return {}; } };
+const card = (u) => ({ id: u.id, email: u.email, name: u.name, username: u.username || '', profile: parse(u.profile), avatar: u.avatar ? `/u/${u.id}/avatar?v=${u.avatar}` : '' });
 const me = (u) => ({
-  user: { id: u.id, email: u.email, name: u.name, admin: !!u.admin },
+  user: { ...card(u), admin: !!u.admin, prefs: parse(u.prefs), wallpaper: u.wallpaper ? `/u/${u.id}/wallpaper?v=${u.wallpaper}` : '' },
   workspaces: q('SELECT w.id,w.name,w.icon,m.role FROM members m JOIN workspaces w ON w.id=m.ws WHERE m.user=?', u.id),
 });
 function invite(code) {
@@ -114,6 +124,33 @@ function compact(ws, doc) {
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
+// ---- чаты с ИИ: ответ пишется на сервере, телефон может хоть спать ----
+const running = new Map(); // seq -> { text, abort, chat }
+db.exec("UPDATE messages SET status='error', content=content || '\n\n⚠ Сервер перезапустился посреди ответа' WHERE status='running'");
+const myChat = (req, cid) => {
+  const u = auth(req);
+  const chat = one('SELECT * FROM chats WHERE id=? AND user=?', cid, u.id);
+  if (!chat) throw new Err(404, 'Нет такого чата');
+  member(u, chat.ws);
+  return { u, chat };
+};
+const messages = (cid) => q('SELECT seq,role,content,status,done FROM messages WHERE chat=? ORDER BY seq', cid)
+  .map((m) => ({ ...m, content: running.get(m.seq)?.text ?? m.content, done: JSON.parse(m.done || '{}') }));
+function generate(settings, chat, system) {
+  const history = messages(chat).filter((m) => m.status === 'ok').slice(-16)
+    .map((m) => ({ role: m.role, content: Object.keys(m.done).length ? `${m.content}\n\n[Приложение: пользователь выполнил действия №${Object.keys(m.done).map((i) => +i + 1).join(', ')} из этого ответа]` : m.content }));
+  while (history.length && history[0].role !== 'user') history.shift();
+  const seq = Number(run("INSERT INTO messages(chat,role,content,status) VALUES(?,'assistant','','running')", chat).lastInsertRowid);
+  const job = { text: '', abort: new AbortController(), chat };
+  running.set(seq, job);
+  const finish = (status, extra = '') => { run('UPDATE messages SET content=?, status=? WHERE seq=?', job.text + extra, status, seq); running.delete(seq); };
+  const timeout = setTimeout(() => job.abort.abort(), 15 * 60000);
+  aiRun(settings, { system, messages: history }, job.abort.signal, (t) => { job.text += t; })
+    .then(({ cut }) => { if (!job.text) finish('error', '⚠ ИИ вернул пустой ответ — проверь модель в настройках'); else finish(cut ? 'cut' : 'ok'); })
+    .catch((e) => finish(job.abort.signal.aborted ? 'stopped' : 'error', job.abort.signal.aborted ? '' : `${job.text ? '\n\n' : ''}⚠ ${e.status ? e.message : 'Связь с ИИ оборвалась'}`))
+    .finally(() => clearTimeout(timeout));
+}
+
 const routes = [];
 const route = (method, pattern, fn) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:\w+/g, '([\\w:-]+)')}$`), fn });
 
@@ -129,15 +166,16 @@ route('POST', '/api/register', async (req, res) => {
   if (!first && REG !== 'open' && !inv) throw new Err(403, 'Регистрация только по инвайт-коду');
   if (one('SELECT 1 FROM users WHERE email=?', email)) throw new Err(409, 'Такой email уже есть');
   const uid = id();
-  run('INSERT INTO users VALUES(?,?,?,?,?,?)', uid, email, String(b.name || email.split('@')[0]).slice(0, 80), hashPass(b.password), first ? 1 : 0, '{}');
+  run('INSERT INTO users(id,email,name,pass,admin,ai) VALUES(?,?,?,?,?,?)', uid, email, String(b.name || email.split('@')[0]).slice(0, 80), hashPass(b.password), first ? 1 : 0, '{}');
   if (inv) join(uid, inv); else createWorkspace(uid, b.workspace);
   login(res, one('SELECT * FROM users WHERE id=?', uid));
 });
 route('POST', '/api/login', async (req, res) => {
   throttle(req);
   const b = await json(req);
-  const u = one('SELECT * FROM users WHERE email=?', String(b.email || '').trim().toLowerCase());
-  if (!u || !checkPass(String(b.password || ''), u.pass)) throw new Err(401, 'Неверный email или пароль');
+  const who = String(b.email || '').trim().toLowerCase().replace(/^@/, '');
+  const u = one('SELECT * FROM users WHERE email=? OR username=?', who, who);
+  if (!u || !checkPass(String(b.password || ''), u.pass)) throw new Err(401, 'Неверный логин или пароль');
   login(res, u);
 });
 route('POST', '/api/logout', (req, res) => {
@@ -146,6 +184,82 @@ route('POST', '/api/logout', (req, res) => {
   send(res, 200, {}, { 'Set-Cookie': cookie('', 0) });
 });
 route('GET', '/api/me', (req, res) => send(res, 200, me(auth(req))));
+// ---- профиль ----
+const reload = (u) => one('SELECT * FROM users WHERE id=?', u.id);
+const CARD = ['about', 'job', 'company', 'city', 'website', 'phone'];
+route('PATCH', '/api/me', async (req, res) => {
+  const u = auth(req); const b = await json(req);
+  const set = {};
+  if (b.name !== undefined) { set.name = String(b.name).trim().slice(0, 80); if (!set.name) throw new Err(400, 'Имя не может быть пустым'); }
+  if (b.username !== undefined) {
+    const n = String(b.username).trim().toLowerCase().replace(/^@/, '');
+    if (n && !/^[a-z0-9_.]{3,32}$/.test(n)) throw new Err(400, 'Юзернейм: 3–32 символа, латиница, цифры, точка и _');
+    if (n && one('SELECT 1 FROM users WHERE username=? AND id<>?', n, u.id)) throw new Err(409, 'Такой юзернейм уже занят');
+    set.username = n || null;
+  }
+  if (b.email !== undefined) {
+    const email = String(b.email).trim().toLowerCase();
+    if (email !== u.email) {
+      throttle(req);
+      if (!/^\S+@\S+\.\S+$/.test(email)) throw new Err(400, 'Кривой email');
+      if (!checkPass(String(b.password || ''), u.pass)) throw new Err(403, 'Для смены email нужен текущий пароль');
+      if (one('SELECT 1 FROM users WHERE email=?', email)) throw new Err(409, 'Такой email уже есть');
+      set.email = email;
+    }
+  }
+  if (b.profile !== undefined) set.profile = JSON.stringify(Object.fromEntries(CARD.map((k) => [k, String(b.profile?.[k] || '').slice(0, k === 'about' ? 600 : 120)])));
+  if (b.prefs !== undefined) {
+    const prefs = JSON.stringify({ ...parse(u.prefs), ...b.prefs });
+    if (prefs.length > 4000) throw new Err(413, 'Слишком много настроек');
+    set.prefs = prefs;
+  }
+  for (const [k, v] of Object.entries(set)) run(`UPDATE users SET ${k}=? WHERE id=?`, v, u.id);
+  send(res, 200, me(reload(u)));
+});
+const token = (req) => /(?:^|; )wtn=([^;]+)/.exec(req.headers.cookie || '')?.[1];
+route('POST', '/api/me/password', async (req, res) => {
+  const u = auth(req); throttle(req); const b = await json(req);
+  if (!checkPass(String(b.current || ''), u.pass)) throw new Err(403, 'Текущий пароль не подошёл');
+  if (String(b.next || '').length < 8) throw new Err(400, 'Пароль минимум 8 символов');
+  run('UPDATE users SET pass=? WHERE id=?', hashPass(b.next), u.id);
+  run('DELETE FROM sessions WHERE user=? AND token<>?', u.id, sha(token(req)));
+  send(res, 200, {});
+});
+route('POST', '/api/me/logout-others', (req, res) => {
+  const u = auth(req);
+  run('DELETE FROM sessions WHERE user=? AND token<>?', u.id, sha(token(req)));
+  send(res, 200, {});
+});
+const userFile = (uid, kind) => path.join(DATA, 'users', uid, kind);
+for (const [kind, max] of [['avatar', 5], ['wallpaper', 15]]) {
+  route('PUT', `/api/me/${kind}`, async (req, res) => {
+    const u = auth(req);
+    const type = req.headers['content-type'] || '';
+    if (!/^image\/(png|jpeg|webp|gif|avif)$/.test(type)) throw new Err(400, 'Нужна картинка: PNG, JPEG, WebP, GIF или AVIF');
+    const data = await body(req, max * 1024 * 1024);
+    fs.mkdirSync(path.join(DATA, 'users', u.id), { recursive: true });
+    fs.writeFileSync(userFile(u.id, kind), data);
+    run(`UPDATE users SET ${kind}=? WHERE id=?`, `${Date.now()}.${type.split('/')[1]}`, u.id);
+    send(res, 200, me(reload(u)));
+  });
+  route('DELETE', `/api/me/${kind}`, (req, res) => {
+    const u = auth(req);
+    fs.rmSync(userFile(u.id, kind), { force: true });
+    run(`UPDATE users SET ${kind}=NULL WHERE id=?`, u.id);
+    send(res, 200, me(reload(u)));
+  });
+}
+// аватарку видят соседи по воркспейсу, обои — только хозяин
+route('GET', '/u/:uid/:kind', (req, res, uid, kind) => {
+  const u = auth(req);
+  if (kind !== 'avatar' && kind !== 'wallpaper') throw new Err(404, 'Нет файла');
+  if (uid !== u.id && (kind !== 'avatar' || !one('SELECT 1 FROM members a JOIN members b ON a.ws=b.ws WHERE a.user=? AND b.user=?', u.id, uid))) throw new Err(403, 'Нет доступа');
+  const v = one(`SELECT ${kind} AS v FROM users WHERE id=?`, uid)?.v;
+  if (!v) throw new Err(404, 'Нет файла');
+  res.writeHead(200, { 'Content-Type': `image/${v.split('.').pop()}`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000' });
+  fs.createReadStream(userFile(uid, kind)).on('error', () => res.destroy()).pipe(res);
+});
+
 route('POST', '/api/workspaces', async (req, res) => {
   const u = auth(req); const b = await json(req);
   const ws = createWorkspace(u.id, b.name, b.icon);
@@ -171,7 +285,7 @@ route('DELETE', '/api/w/:ws', (req, res, ws) => {
 });
 route('GET', '/api/w/:ws/members', (req, res, ws) => {
   member(auth(req), ws);
-  send(res, 200, q('SELECT u.id,u.name,u.email,m.role FROM members m JOIN users u ON u.id=m.user WHERE m.ws=?', ws));
+  send(res, 200, q('SELECT u.*,m.role FROM members m JOIN users u ON u.id=m.user WHERE m.ws=?', ws).map((u) => ({ ...card(u), role: u.role })));
 });
 route('POST', '/api/w/:ws/invite', async (req, res, ws) => {
   member(auth(req), ws, true, true); const b = await json(req);
@@ -248,6 +362,54 @@ route('GET', '/api/unfurl', async (req, res, _a, _b, url) => {
   try { send(res, 200, await unfurl(String(url.searchParams.get('url') || '').slice(0, 2000))); }
   catch { throw new Err(400, 'Не получилось получить превью'); }
 });
+route('GET', '/api/chats', (req, res) => {
+  const u = auth(req);
+  send(res, 200, q('SELECT c.id,c.title,c.updated FROM chats c JOIN members m ON m.ws=c.ws AND m.user=c.user WHERE c.user=? ORDER BY c.updated DESC LIMIT 200', u.id));
+});
+route('POST', '/api/w/:ws/chats', async (req, res, ws) => {
+  const u = auth(req); member(u, ws); const b = await json(req);
+  const cid = id();
+  run('INSERT INTO chats VALUES(?,?,?,?,?)', cid, u.id, ws, String(b.title || 'Новый чат').replace(/\s+/g, ' ').trim().slice(0, 80), Date.now());
+  send(res, 200, { id: cid });
+});
+route('GET', '/api/chats/:id', (req, res, cid) => {
+  const { chat } = myChat(req, cid);
+  send(res, 200, { id: chat.id, title: chat.title, messages: messages(cid) });
+});
+route('POST', '/api/chats/:id/send', async (req, res, cid) => {
+  const { u } = myChat(req, cid); const b = await json(req);
+  const text = String(b.text || '').trim().slice(0, 100000);
+  if (!text) throw new Err(400, 'Пустое сообщение');
+  if ([...running.values()].some((j) => j.chat === cid)) throw new Err(409, 'ИИ ещё отвечает');
+  run("INSERT INTO messages(chat,role,content,status) VALUES(?,'user',?,'ok')", cid, text);
+  run('UPDATE chats SET updated=? WHERE id=?', Date.now(), cid);
+  generate(JSON.parse(u.ai || '{}'), cid, String(b.system || ''));
+  send(res, 200, { messages: messages(cid) });
+});
+route('POST', '/api/chats/:id/stop', (req, res, cid) => {
+  myChat(req, cid);
+  for (const j of running.values()) if (j.chat === cid) j.abort.abort();
+  send(res, 200, {});
+});
+route('POST', '/api/chats/:id/done', async (req, res, cid) => {
+  myChat(req, cid); const b = await json(req);
+  const m = one('SELECT done FROM messages WHERE chat=? AND seq=?', cid, +b.seq);
+  if (!m) throw new Err(404, 'Нет сообщения');
+  const done = { ...JSON.parse(m.done || '{}'), [+b.index]: String(b.target || '').slice(0, 100) };
+  run('UPDATE messages SET done=? WHERE seq=?', JSON.stringify(done), +b.seq);
+  send(res, 200, {});
+});
+route('PATCH', '/api/chats/:id', async (req, res, cid) => {
+  myChat(req, cid); const b = await json(req);
+  run('UPDATE chats SET title=? WHERE id=?', String(b.title || '').trim().slice(0, 80) || 'Чат', cid);
+  send(res, 200, {});
+});
+route('DELETE', '/api/chats/:id', (req, res, cid) => {
+  myChat(req, cid);
+  for (const j of running.values()) if (j.chat === cid) j.abort.abort();
+  run('DELETE FROM chats WHERE id=?', cid);
+  send(res, 200, {});
+});
 route('GET', '/api/ai/settings', (req, res) => {
   const { apiKey, ...s } = JSON.parse(auth(req).ai || '{}');
   send(res, 200, { ...s, hasKey: !!apiKey, serverDefault: !!process.env.AI_API_KEY });
@@ -296,4 +458,4 @@ export const server = http.createServer(async (req, res) => {
     send(res, e.status || 500, { error: e.status ? e.message : 'Ошибка сервера' });
   }
 });
-server.listen(PORT, () => console.log(`what the note?! → http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`masterplan → http://localhost:${PORT}`));

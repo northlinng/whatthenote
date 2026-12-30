@@ -100,7 +100,7 @@ try {
   await a.click('.nav-item:has-text("Все блоки") a'); await a.waitForSelector('.toc button');
   await a.hover('.ProseMirror h2'); await a.click('.handle'); await a.click('.menu-item:has-text("Цвет блока")'); await a.click('.menu-item:has-text("Синий") >> nth=0'); await a.waitForSelector('h2[data-bg=blue]'); step('цвет блока');
   await a.waitForTimeout(500); await a.screenshot({ path: `${shots}/blocks.png` });
-  await a.click('.account'); await a.waitForTimeout(300); await a.screenshot({ path: `${shots}/account.png` }); await a.click('.menu-item:has-text("Тёмная")'); await a.click('.account'); await a.click('.menu-item:has-text("Космос")');
+  await a.click('.account'); await a.waitForTimeout(300); await a.screenshot({ path: `${shots}/account.png` }); await a.click('.menu-item:has-text("Тёмная")'); await a.click('.account'); await a.click('.menu-item:has-text("Обои")'); await a.click('.wall-card:has-text("Искры")'); await a.goBack(); await a.waitForSelector('.toc button');
   await a.waitForTimeout(600); await a.screenshot({ path: `${shots}/blocks-dark.png` });
   await a.click('.nav-link:has-text("Главная")'); await a.waitForTimeout(800); await a.screenshot({ path: `${shots}/home-dark.png` });
 
@@ -110,14 +110,14 @@ try {
   const reply = 'Держи.\n```wtn\n' + JSON.stringify({ do: 'create_database', title: 'От ИИ', icon: '🤖', props: [{ name: 'Статус', type: 'status' }], rows: [{ title: 'задача раз', values: { 'Статус': 'В работе' } }] }) + '\n```';
   const fake = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { seen = b; res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: reply } }] })}\n\ndata: [DONE]\n\n`); }); }).listen(3459);
   await a.evaluate(() => fetch('/api/ai/settings', { method: 'POST', headers: { 'X-WTN': '1' }, body: JSON.stringify({ provider: 'custom', model: 'fake', baseUrl: 'http://localhost:3459/v1' }) }));
-  await a.click('.nav-link:has-text("ИИ")'); await a.fill('.ai-input textarea', 'создай базу'); await a.click('.ai-input .ask button');
+  await a.click('.nav-link:has-text("ИИ")'); await a.fill('.ai-input textarea', 'создай базу'); await a.click('.ai-input .send');
   await a.waitForSelector('.action >> text=Создать базу «От ИИ»');
   assert.equal(await a.locator('.nav-item:has-text("От ИИ")').count(), 0, 'без кнопки ничего не создаётся');
-  assert.ok(seen.includes('create_page') && seen.includes('Все блоки'), 'ИИ должен знать приложение и страницы');
-  await a.click('.action .btn.primary'); await a.click('.action a.btn'); await a.waitForSelector('table.db >> text=задача раз'); fake.close(); step('ИИ создаёт базу по кнопке');
+  assert.ok(seen.includes('create_workspace') && seen.includes('Все блоки'), 'ИИ должен знать приложение и страницы');
+  await a.click('.action .btn.primary'); await a.click('.action .btn:has-text("Готово")'); await a.waitForSelector('table.db >> text=задача раз'); fake.close(); step('ИИ создаёт базу по кнопке');
 
   // бэкап и восстановление с новыми блоками
-  await a.goto(`${base}/#/settings`);
+  await a.goto(`${base}/#/settings/data`);
   const dl = a.waitForEvent('download'); await a.click('text=Полный бэкап'); await (await dl).saveAs(path.join(data, 'b.json'));
   const backup = JSON.parse(fs.readFileSync(path.join(data, 'b.json')));
   assert.ok(JSON.stringify(backup.synced).includes('общий текст плюс'), 'синхронный блок в бэкапе');

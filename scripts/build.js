@@ -5,7 +5,7 @@ fs.rmSync('dist', { recursive: true, force: true });
 fs.cpSync('public', 'dist', { recursive: true });
 await build({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', splitting: false, minify: true, target: ['safari16', 'chrome110', 'firefox115'], outfile: 'dist/app.js' });
 fs.mkdirSync('dist/fonts', { recursive: true });
-const fontFiles = ['onest', 'nunito', 'literata', 'jetbrains-mono'].flatMap((f) => ['cyrillic', 'latin'].map((sub) => {
+const fontFiles = ['onest', 'literata', 'jetbrains-mono'].flatMap((f) => ['cyrillic', 'latin'].map((sub) => {
   const name = `${f}-${sub}-wght-normal.woff2`;
   fs.copyFileSync(`node_modules/@fontsource-variable/${f}/files/${name}`, `dist/fonts/${name}`);
   return name;

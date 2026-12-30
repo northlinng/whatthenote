@@ -31,7 +31,7 @@ export const TEMPLATES = [
   ['📚', 'Читательский список', async () => database('Читать / смотреть', '📚', [{ id: uid(), name: 'Тип', type: 'select', options: [option('Книга', 1), option('Фильм', 5), option('Статья', 2)] }, { id: uid(), name: 'Ссылка', type: 'url' }, { id: uid(), name: 'Готово', type: 'check' }], [{ name: 'Галерея', type: 'gallery' }, { name: 'Таблица', type: 'table' }])],
 ];
 export async function welcome() {
-  const home = await page('Старт', '🏠', `Это твой **what the note?!**
+  const home = await page('Старт', '🏠', `Это твой **masterplan**
 
 - [ ] Напечатай \`/\` на пустой строке — там все блоки
 - [ ] Выдели текст — форматирование и ИИ
@@ -40,7 +40,7 @@ export async function welcome() {
 
 ## Дальше
 
-Импорт из Notion и настройка ИИ — в разделе «Настройки».`);
+Правый клик (на телефоне долгое нажатие) открывает меню почти везде. ⌘K — поиск. Импорт из Notion и ключ ИИ — в «Настройках».`);
   tasksDb({ parent: null });
   return home;
 }

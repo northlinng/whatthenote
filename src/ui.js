@@ -1,4 +1,4 @@
-import { icon, icon as svg } from './icons.js';
+import { icon, glyph } from './icons.js';
 
 const phone = () => innerWidth <= 760;
 // даём проиграть анимацию ухода и только потом убираем из DOM
@@ -34,7 +34,7 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (layers.length) closePopovers(layers.length - 1); else dismiss(document.querySelector('.modal-bg:last-of-type')); } });
 
 export function popover(anchor, content) {
-  const depth = layers.findIndex((l) => l.contains(anchor));
+  const depth = anchor instanceof Node ? layers.findIndex((l) => l.contains(anchor)) : -1;
   closePopovers(depth + 1);
   const el = h('div.popover', {}, content);
   document.body.append(el);
@@ -55,14 +55,13 @@ export function popover(anchor, content) {
   if (flip) el.classList.add('up');
   return el;
 }
-const MENU_ICONS = { '↔': 'wide', '⧉': 'copy', '📂': 'move', '⬇️': 'download', '⬆️': 'upload', '📥': 'upload', '🖨': 'print', '🗑': 'trash', '↑': 'up', '↓': 'arrowDown', '✎': 'edit', '＋': 'plus', '✕': 'close', '🔑': 'key', '⎋': 'logout' };
 // items: [icon, label, fn] | '-' | string-заголовок
 export function menu(anchor, items) {
   return popover(anchor, items.filter(Boolean).map((it) => {
     if (it === '-') return h('hr');
     if (typeof it === 'string') return h('div.menu-title', {}, it);
     const [icon, label, fn] = it;
-    return h('button.menu-item', { onclick: (e) => { e.stopPropagation(); closePopovers(); fn(); } }, h('span.mi', {}, typeof icon === 'string' && MENU_ICONS[icon] ? svg(MENU_ICONS[icon]) : icon), label);
+    return h('button.menu-item', { onclick: (e) => { e.stopPropagation(); closePopovers(); fn(); } }, h('span.mi', {}, glyph(icon)), label);
   }));
 }
 export function modal(title, content) {

@@ -36,6 +36,32 @@ const P = {
   check: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="m8.500 12 2.500 2.500 4.500-5"/>',
   undo: '<path d="M9 6 4.500 10.500 9 15M5 10.500h9a5 5 0 0 1 0 10h-2"/>',
   redo: '<path d="m15 6 4.500 4.500L15 15M19 10.500h-9a5 5 0 0 0 0 10h2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>',
+  users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5M16 5.5a3.5 3.5 0 0 1 0 6.5M18 15c2 .7 3.2 2.2 3.6 4.5"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.6-2-.6-1.5.4-3 2-3H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10z"/><path d="M7.5 11h.01M10 7.500h.01M15 7.500h.01" stroke-width="2.600"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/>',
+  moon: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',
+  auto: '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17a8.500 8.500 0 0 0 0-17z" fill="currentColor"/>',
+  refresh: '<path d="M19.500 9A8 8 0 0 0 5 8M4.500 15a8 8 0 0 0 14.500 1M5 3.500V8h4.500M19 20.500V16h-4.500"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.700-5.700l-1.500 1.500M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500"/>',
+  external: '<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
+  data: '<ellipse cx="12" cy="6" rx="7.500" ry="3"/><path d="M4.500 6v12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3V6M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/>',
+  phone: '<rect x="6.500" y="2.500" width="11" height="19" rx="3"/><path d="M11 18h2"/>',
+  board: '<rect x="3.500" y="4" width="4.500" height="16" rx="1.500"/><rect x="9.800" y="4" width="4.500" height="11" rx="1.500"/><rect x="16" y="4" width="4.500" height="14" rx="1.500"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/>',
+  table: '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><path d="M3.500 10h17M3.500 15h17M10 10v9.500"/>',
+  text: '<path d="M5 6.500V5h14v1.500M12 5v14M9 19h6"/>',
+  quote: '<path d="M5 17c3-1 4-3 4-6V7H4v5h3M15 17c3-1 4-3 4-6V7h-5v5h3"/>',
+  code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"/>',
+  bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.800c.600.500 1 1.300 1 2.200h5c0-.9.4-1.700 1-2.200A6 6 0 0 0 12 3z"/>',
+  clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  sidebar: '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><path d="M9.500 4.500v15"/>',
+  cut: '<circle cx="6" cy="6.500" r="2.500"/><circle cx="6" cy="17.500" r="2.500"/><path d="M8 8l12 10M8 16 20 6"/>',
+  paste: '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.500"/>',
+  minus: '<path d="M5 12h14"/>',
+  folder: '<path d="M3.500 7a2 2 0 0 1 2-2H10l2 2.500h6.500a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
 };
 export function icon(name, cls = '') {
   const t = document.createElement('template');
@@ -43,3 +69,9 @@ export function icon(name, cls = '') {
   return t.content.firstChild;
 }
 export const pIcon = (p) => (p.icon ? p.icon : icon(p.type === 'database' ? 'db' : 'page'));
+// старые значки-буковки из меню → нормальные линейные иконки
+const GLYPH = {
+  '↔': 'wide', '⧉': 'copy', '📂': 'move', '⬇️': 'download', '⬆️': 'upload', '📥': 'upload', '🖨': 'print', '🗑': 'trash', '↑': 'up', '↓': 'arrowDown', '✎': 'edit', '＋': 'plus', '✕': 'close', '🔑': 'key', '⎋': 'logout',
+  '¶': 'text', '☑': 'check', '•': 'list', '❝': 'quote', '💡': 'bulb', '</>': 'code', '—': 'minus', '▦': 'table', '▥': 'board', '▣': 'template', '≡': 'list', '🖼': 'image', '📎': 'upload', '🔗': 'link', '📄': 'page', '↗': 'external', '🗂': 'db', '📅': 'calendar', '🗓': 'calendar', '⏰': 'clock', '👤': 'user', '👥': 'users', '🔖': 'link', '⟳': 'refresh', '⟲': 'refresh', '✨': 'ai', '🎨': 'palette', '⊟': 'minus', '▤': 'table', '✍️': 'edit', '📋': 'list', '🩹': 'check', '🌐': 'refresh', '✅': 'check', '💬': 'ai', '⚙': 'settings', '🏠': 'home', 'Aa': 'text', 'аа': 'text', '#': 'filter', '☀': 'sun', '☾': 'moon', '◐': 'auto', '◉': 'check', '→': 'chevron', '·': 'chevron',
+};
+export const glyph = (g) => (typeof g === 'string' && (P[g] ? icon(g) : GLYPH[g] ? icon(GLYPH[g]) : null)) || g;

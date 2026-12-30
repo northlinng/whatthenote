@@ -57,6 +57,7 @@ export function toMarkdown(node, ctx = {}) {
       return mark + kids('\n').replace(/\n/g, `\n${' '.repeat(mark.startsWith('- [') ? 2 : mark.length)}`);
     }
     case 'blockquote': return quote(kids('\n\n'));
+    case 'dbView': return `{{база:${store.page(a.id)?.title || 'База'}}}`;
     case 'callout': return quote(`${a.icon} ${kids('\n\n')}`);
     case 'codeBlock': return `\`\`\`${a.language || ''}\n${kids()}\n\`\`\``;
     case 'horizontalRule': return '---';
@@ -124,7 +125,7 @@ export async function exportZip() {
     }
   };
   await walk(null, '');
-  download('whatthenote-markdown.zip', zipSync(files), 'application/zip');
+  download('masterplan-markdown.zip', zipSync(files), 'application/zip');
 }
 
 const toDataUrl = (blob) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
@@ -145,11 +146,11 @@ export async function exportBackup() {
     pages.push({ ...p, content, comments });
     await grab([content, p.cover]);
   }
-  download(`whatthenote-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'whatthenote', version: 1, pages, files, synced: blocks }), 'application/json');
+  download(`masterplan-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'masterplan', version: 1, pages, files, synced: blocks }), 'application/json');
 }
 
 async function restore(data, parent) {
-  if (data.app !== 'whatthenote') throw new Error('Это не бэкап what the note?!');
+  if (!['masterplan', 'whatthenote'].includes(data.app)) throw new Error('Это не бэкап masterplan');
   const ids = new Map(data.pages.map((p) => [p.id, uid()]));
   const urls = new Map();
   for (const [old, dataUrl] of Object.entries(data.files || {})) urls.set(old, await store.addFile(new File([await (await fetchData(dataUrl))], old.split('/').pop(), { type: dataUrl.slice(5, dataUrl.indexOf(';')) })));

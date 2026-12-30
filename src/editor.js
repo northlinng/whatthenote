@@ -12,7 +12,7 @@ import { h, menu, ask, pickFile, toast, closePopovers, uid, form } from './ui.js
 import { store } from './store.js';
 import { icon } from './icons.js';
 import { aiStream, aiErrorText } from './ai.js';
-import { BG, BlockAttrs, Callout, Column, Columns, FileBlock, PageLink, ImageBlock, Code, Mention, MathBlock, MathInline, Embed, Bookmark, Toc, PageCrumbs, ButtonBlock, SyncedBlock, askTex, embedUrl, fmtWhen } from './blocks.js';
+import { BG, BlockAttrs, Callout, Column, Columns, FileBlock, PageLink, ImageBlock, Code, Mention, MathBlock, MathInline, Embed, Bookmark, Toc, PageCrumbs, ButtonBlock, SyncedBlock, askTex, embedUrl, fmtWhen, DbView } from './blocks.js';
 import { suggest } from './suggest.js';
 import { blockAt, cut, mountDrag } from './drag.js';
 import { addReminder } from './reminders.js';
@@ -30,7 +30,7 @@ const core = (doc) => [
   ...NESTED,
 ];
 export function baseExtensions(doc, pageId = null) {
-  return [...core(doc), Columns, Column, Toc, PageCrumbs.configure({ pageId }), ButtonBlock.configure({ toHtml: (md) => mdToHtml(md) }), SyncedBlock.configure({ extensions: core })];
+  return [...core(doc), DbView, Columns, Column, Toc, PageCrumbs.configure({ pageId }), ButtonBlock.configure({ toHtml: (md) => mdToHtml(md) }), SyncedBlock.configure({ extensions: core })];
 }
 
 async function insertFiles(editor, files, pos) {
@@ -44,7 +44,11 @@ async function insertFiles(editor, files, pos) {
   }
 }
 
-export const mdToHtml = (md) => marked.parse(md, { gfm: true })
+export const mdToHtml = (md) => marked.parse(
+  // «[ ] дело» без дефиса — тоже чекбокс
+  String(md).replace(/^(\s*)\[( |x|X)?\]\s+/gm, (_, s, x) => `${s}- [${x || ' '}] `), { gfm: true })
+  // > [!💡] текст → выноска
+  .replace(/<blockquote>\s*<p>\[!([^\]]{0,8})\]\s*([\s\S]*?)<\/blockquote>/g, (_, icon, rest) => `<div data-callout data-icon="${/[<>"&]/.test(icon) || !icon ? '💡' : icon}"><p>${rest}</div>`)
   // GFM-чекбоксы → taskList
   .replace(/<ul>\s*(?=<li><input[^>]*type="checkbox")/g, '<ul data-type="taskList">')
   .replace(/<li><input([^>]*)type="checkbox"[^>]*>\s*([\s\S]*?)<\/li>/g, (_, a, text) => `<li data-type="taskItem" data-checked="${a.includes('checked')}"><p>${text}</p></li>`);
@@ -63,7 +67,7 @@ async function runAI(editor, instruction) {
   box.append(actions);
   try {
     text = await aiStream({
-      system: 'Ты помощник в редакторе заметок what the note?!. Твой ответ вставят прямо в страницу, поэтому отвечай только готовым текстом в Markdown, без вступлений. Доступны: заголовки, списки, чек-листы «- [ ]», таблицы, цитаты, код, ссылки.',
+      system: 'Ты помощник в редакторе приложения masterplan. Твой ответ вставят прямо в страницу, поэтому отвечай только готовым текстом в Markdown, без вступлений. Доступны: заголовки, списки, чек-листы «- [ ]», таблицы, цитаты, код, ссылки.',
       messages: [{ role: 'user', content: `${instruction}\n\n---\n${context}` }],
       signal: abort.signal, onText: (t) => { out.textContent = t; },
     });
@@ -123,6 +127,7 @@ function commands(pageId) {
     ['⏺', 'Кнопка', 'button template', (e) => c(e).insertContent({ type: 'buttonBlock' }).run()],
     ['⟳', 'Синхронный блок', 'synced sync', (e) => { const sid = uid(); store.root.getMap('synced').set(sid, { created: Date.now() }); c(e).insertContent({ type: 'synced', attrs: { sid } }).run(); }],
     ['⟲', 'Вставить синхронный блок', 'synced copy', (e, anchor) => insertSynced(e, anchor)],
+    ['🗂', 'Вид базы на странице', 'linked database view виджет', (e, anchor) => menu(anchor.isConnected ? anchor : e.view.dom, ['Какую базу показать', ...store.all().filter((p) => p.type === 'database' && store.alive(p)).map((p) => ['🗂', p.title || 'Без названия', () => c(e).insertContent({ type: 'dbView', attrs: { id: p.id } }).run()])])],
     ['✨', 'Спросить ИИ', 'ai ии', (e, anchor) => aiMenu(e, anchor)],
   ];
 }
@@ -188,12 +193,13 @@ function tableMenu(editor, anchor, pos, axis) {
   menu(anchor, [...(axis === 'row' ? row : col), '-', ['▤', 'Шапка сверху вкл/выкл', () => t().toggleHeaderRow().run()], ['▥', 'Шапка слева вкл/выкл', () => t().toggleHeaderColumn().run()]]);
 }
 
-function blockMenu(editor, anchor, from, pageId) {
+function blockMenu(editor, anchor, from, pageId, extra = []) {
   const b = from !== undefined && from !== null ? blockAt(editor, from) : blockAt(editor); if (!b) return;
   const inside = () => Math.min(b.from + 1, editor.state.doc.content.size);
   const turn = (fn) => () => { editor.chain().focus(inside()).clearNodes().run(); fn(); };
   const type = b.node.type.name;
   menu(anchor, [
+    ...extra,
     ['↑', 'Выше', () => moveBlock(editor, -1, inside())], ['↓', 'Ниже', () => moveBlock(editor, 1, inside())],
     ['⧉', 'Дублировать', () => { const json = b.node.toJSON(); if (json.attrs?.bid) json.attrs.bid = ''; editor.chain().insertContentAt(b.to, json).run(); }],
     ['🔗', 'Ссылка на блок', () => copyLink(editor, pageId, b.from)],
@@ -270,6 +276,26 @@ export function mountEditor(host, pageId, doc, readOnly) {
 
   const undrag = readOnly ? () => {} : mountDrag(editor, wrap, handle, (el, pos, axis) => (axis ? tableMenu(editor, el, pos, axis) : blockMenu(editor, el, pos, pageId)));
   wrap.addEventListener('click', (e) => { if (e.target === wrap) editor.commands.focus('end'); });
+  // правый клик: своё меню с буфером обмена и операциями над блоком (Shift — родное браузерное)
+  wrap.addEventListener('contextmenu', (e) => {
+    if (e.shiftKey || readOnly || e.pointerType === 'touch' || matchMedia('(pointer: coarse)').matches || e.target.closest('input, textarea, select, .synced .ProseMirror')) return;
+    const found = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
+    if (!found) return;
+    e.preventDefault(); e.stopPropagation();
+    const { from, to } = editor.state.selection;
+    if (from === to || found.pos < from || found.pos > to) editor.commands.setTextSelection(found.pos);
+    const x = e.clientX; const y = e.clientY;
+    const point = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) };
+    const selected = !editor.state.selection.empty;
+    const clip = (cmd) => () => { editor.view.focus(); document.execCommand(cmd); };
+    blockMenu(editor, point, found.inside >= 0 ? found.inside : found.pos, pageId, [
+      selected ? ['cut', 'Вырезать', clip('cut')] : null,
+      selected ? ['copy', 'Копировать', clip('copy')] : null,
+      ['paste', 'Вставить', async () => { try { const t = await navigator.clipboard.readText(); editor.view.focus(); editor.view.pasteText(t); } catch { toast('Браузер не дал буфер — жми Ctrl/⌘+V'); } }],
+      selected ? ['ai', 'Спросить ИИ', () => aiMenu(editor, point)] : null,
+      '-',
+    ]);
+  });
 
   return {
     editor,

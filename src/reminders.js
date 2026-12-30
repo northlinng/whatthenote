@@ -26,7 +26,7 @@ async function check() {
     toast(`⏰ ${title}`, ['Открыть', () => { location.hash = `#/p/${r.page}`; }]);
     if (window.Notification?.permission === 'granted') {
       const reg = await navigator.serviceWorker?.getRegistration();
-      reg?.showNotification('what the note?!', { body: title, icon: '/icons/icon-192.png', tag: id });
+      reg?.showNotification('masterplan', { body: title, icon: '/icons/icon-192.png', tag: id });
     }
   }
 }
