@@ -55,7 +55,7 @@ export function initNative() {
   addEventListener('touchstart', (e) => {
     fired = false; stop();
     const item = e.touches.length === 1 && e.target.closest('[data-page]');
-    if (!item || e.target.closest('input, textarea, .ProseMirror')) return;
+    if (!item || e.target.closest('input, textarea, .ProseMirror, .tree')) return;
     start = e.touches[0];
     timer = setTimeout(() => { if (!store.page(item.dataset.page)) return; fired = true; navigator.vibrate?.(8); pageMenu(point(start.clientX, start.clientY), item.dataset.page); }, 450);
   }, { passive: true });

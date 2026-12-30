@@ -2,8 +2,9 @@ import { h, uid, menu, popover, ask, closePopovers, toast, download } from './ui
 import { store } from './store.js';
 import { icon, pIcon } from './icons.js';
 import { calendarView, fmtDate } from './calendar.js';
+import { setContent } from './io.js';
 
-export const TYPES = { text: ['≡', 'Текст'], number: ['#', 'Число'], select: ['◉', 'Выбор'], multi: ['☰', 'Мультивыбор'], status: ['◐', 'Статус'], date: ['📅', 'Дата'], check: ['☑', 'Чекбокс'], url: ['🔗', 'Ссылка'], email: ['@', 'Email'], phone: ['☎', 'Телефон'], person: ['👤', 'Люди'], relation: ['↗', 'Связь'], created: ['🕓', 'Создано'], updated: ['🕓', 'Изменено'] };
+export const TYPES = { text: ['≡', 'Текст'], number: ['#', 'Число'], select: ['◉', 'Выбор'], multi: ['☰', 'Мультивыбор'], status: ['◐', 'Статус'], date: ['📅', 'Дата'], check: ['☑', 'Чекбокс'], url: ['🔗', 'Ссылка'], email: ['@', 'Email'], phone: ['☎', 'Телефон'], person: ['👤', 'Люди'], relation: ['↗', 'Связь'], rollup: ['Σ', 'Сводка'], created: ['🕓', 'Создано'], updated: ['🕓', 'Изменено'] };
 const COLORS = ['gray', 'blue', 'green', 'yellow', 'red', 'purple'];
 export const option = (name, i = 0) => ({ id: uid(), name, color: COLORS[i % COLORS.length] });
 export const statusOptions = () => [['Не начато', 'gray'], ['В работе', 'blue'], ['Готово', 'green']].map(([name, color]) => ({ id: uid(), name, color }));
@@ -15,7 +16,29 @@ export function initDatabase(id) {
   store.update(id, { props: [status, { id: uid(), name: 'Дата', type: 'date' }], views: [{ id: uid(), name: 'Таблица', type: 'table' }, { id: uid(), name: 'Доска', type: 'board', group: status.id }] });
 }
 
+export const ROLLUPS = { count: 'Сколько', done: '% готовых', sum: 'Сумма', avg: 'Среднее', min: 'Минимум', max: 'Максимум', list: 'Перечислить' };
+const targetOf = (props, p) => (p.back ? p.back.db : props.find((x) => x.id === p.rel)?.target);
+function rollup(row, p) {
+  const props = store.page(row.parent)?.props || [];
+  const rows = p.back
+    ? store.children(p.back.db).filter((r) => (r[`p:${p.back.prop}`] || []).includes(row.id))
+    : (row[`p:${p.rel}`] || []).map((id) => store.page(id)).filter((r) => r && store.alive(r));
+  if (p.fn === 'count' || !p.fn) return rows.length;
+  const target = store.page(targetOf(props, p))?.props || [];
+  if (p.fn === 'done') {
+    const status = target.find((x) => x.type === 'status'); const check = target.find((x) => x.type === 'check');
+    const done = rows.filter((r) => (status ? r[`p:${status.id}`] === status.options.at(-1)?.id : check ? r[`p:${check.id}`] : false)).length;
+    return rows.length ? Math.round((done / rows.length) * 100) : 0;
+  }
+  const of = target.find((x) => x.id === p.of);
+  if (p.fn === 'list') return rows.map((r) => (of && of.type !== 'rollup' ? textValue(r, of) : r.title)).filter(Boolean).join(', ');
+  const nums = rows.map((r) => Number(of ? r[`p:${of.id}`] : NaN)).filter(Number.isFinite);
+  if (!nums.length) return 0;
+  const sum = nums.reduce((a, b) => a + b, 0);
+  return p.fn === 'sum' ? sum : p.fn === 'avg' ? Math.round((sum / nums.length) * 100) / 100 : Math[p.fn](...nums);
+}
 export function rawValue(row, p) {
+  if (p.type === 'rollup') return rollup(row, p);
   if (p.type === 'created') return new Date(row.created).toISOString();
   if (p.type === 'updated') return new Date(row.updated).toISOString();
   return row[`p:${p.id}`] ?? (p.type === 'multi' || p.type === 'relation' || p.type === 'person' ? [] : p.type === 'check' ? false : '');
@@ -26,6 +49,7 @@ export function textValue(row, p) {
   if (p.type === 'select' || p.type === 'status') return opt(v);
   if (p.type === 'multi') return v.map(opt).filter(Boolean).join(', ');
   if (p.type === 'relation') return v.map((x) => store.page(x)?.title).filter(Boolean).join(', ');
+  if (p.type === 'rollup') return p.fn === 'done' ? `${v}%` : String(v);
   if (p.type === 'person') return v.map((x) => members().find((m) => m.id === x)?.name).filter(Boolean).join(', ');
   if (p.type === 'check') return v ? 'да' : '';
   if (p.type === 'date') return fmtDate(v?.start);
@@ -35,6 +59,7 @@ export function textValue(row, p) {
 const tag = (o) => h(`span.tag.c-${o.color}`, {}, o.name);
 export function display(row, p) {
   const v = rawValue(row, p);
+  if (p.type === 'rollup' && p.fn === 'done') return h('span.progress', {}, h('span.bar', {}, h('span', { style: `width:${v}%` })), `${v}%`);
   if (p.type === 'select' || p.type === 'status') { const o = p.options?.find((x) => x.id === v); return o ? tag(o) : ''; }
   if (p.type === 'multi') return h('span', {}, v.map((id) => p.options?.find((x) => x.id === id)).filter(Boolean).map(tag));
   if (p.type === 'check') return h('span.check', {}, v ? '☑' : '☐');
@@ -48,7 +73,7 @@ export function editValue(anchor, rowId, p, dbId) {
   const row = store.page(rowId); const v = rawValue(row, p);
   const set = (x) => store.update(rowId, { [`p:${p.id}`]: x });
   if (p.type === 'check') return set(!v);
-  if (p.type === 'created' || p.type === 'updated') return;
+  if (p.type === 'created' || p.type === 'updated' || p.type === 'rollup') return;
   const checklist = (entries, selected, multi, extra) => popover(anchor, [
     entries.map(([key, label]) => h('button.menu-item', { onclick: () => { const has = selected.includes(key); set(multi ? (has ? selected.filter((x) => x !== key) : [...selected, key]) : has ? '' : key); closePopovers(); } }, h('span.mi', {}, selected.includes(key) ? '✓' : ''), label)),
     extra,
@@ -85,25 +110,35 @@ export function editValue(anchor, rowId, p, dbId) {
   input.focus();
 }
 
-const ops = { contains: ['содержит', (a, b) => a.toLowerCase().includes(b.toLowerCase())], not: ['не содержит', (a, b) => !a.toLowerCase().includes(b.toLowerCase())], empty: ['пусто', (a) => !a], filled: ['заполнено', (a) => !!a] };
+export const ops = { is: ['равно', (a, b) => a.toLowerCase() === b.toLowerCase()], isnt: ['не равно', (a, b) => a.toLowerCase() !== b.toLowerCase()], contains: ['содержит', (a, b) => a.toLowerCase().includes(b.toLowerCase())], not: ['не содержит', (a, b) => !a.toLowerCase().includes(b.toLowerCase())], empty: ['пусто', (a) => !a], filled: ['заполнено', (a) => !!a] };
 const titleProp = { id: 'title', name: 'Название', type: 'title' };
 
-export function renderDatabase(host, dbId) {
-  if (!viewState.has(dbId)) viewState.set(dbId, { view: 0, search: '', cal: { mode: 'month', cursor: new Date() } });
-  const st = viewState.get(dbId);
+const VIEW_TYPES = [['table', '▦', 'Таблица'], ['board', '▥', 'Доска'], ['list', '≡', 'Список'], ['gallery', '▣', 'Галерея'], ['calendar', '📅', 'Календарь']];
+const freshState = () => ({ view: 0, search: '', cal: { mode: 'month', cursor: new Date() } });
+
+export async function fromTemplate(dbId, t) {
+  const id = store.create({ parent: dbId, icon: t.icon || '', ...(t.values || {}) });
+  if (t.content) await setContent(id, t.content);
+  return id;
+}
+
+/** embed — свой вид у базы, вставленной в страницу: { get(), set(patch), state } */
+export function renderDatabase(host, dbId, embed) {
+  if (!viewState.has(dbId)) viewState.set(dbId, freshState());
+  const st = embed ? (embed.state ||= freshState()) : viewState.get(dbId);
   const draw = () => {
     const db = store.page(dbId); if (!db) return;
     if (!db.views) return;
     const props = db.props || []; const views = db.views;
-    const view = views[st.view] || views[0];
-    const saveView = (patch) => store.update(dbId, { views: views.map((x) => (x.id === view.id ? { ...x, ...patch } : x)) });
+    const view = embed ? { type: views[0].type, group: views.find((v) => v.group)?.group, ...embed.get() } : views[st.view] || views[0];
+    const saveView = (patch) => (embed ? embed.set(patch) : store.update(dbId, { views: views.map((x) => (x.id === view.id ? { ...x, ...patch } : x)) }));
     const saveProps = (p) => store.update(dbId, { props: p });
     const value = (r, pid) => (pid === 'title' ? r.title : textValue(r, props.find((p) => p.id === pid) || { type: 'text', id: pid }));
     let rows = store.children(dbId).filter((r) => !st.search || [r.title, ...props.map((p) => textValue(r, p))].join(' ').toLowerCase().includes(st.search.toLowerCase()));
     for (const f of view.filters || []) rows = rows.filter((r) => ops[f.op][1](value(r, f.prop), f.value || ''));
     if (view.sort) {
       const p = props.find((x) => x.id === view.sort.prop);
-      const key = (r) => (!p ? r.title : p.type === 'number' ? Number(rawValue(r, p)) : p.type === 'date' ? rawValue(r, p)?.start || '' : textValue(r, p));
+      const key = (r) => (!p ? r.title : p.type === 'number' || (p.type === 'rollup' && p.fn !== 'list') ? Number(rawValue(r, p)) : p.type === 'date' ? rawValue(r, p)?.start || '' : textValue(r, p));
       rows.sort((a, b) => view.sort.dir * (typeof key(a) === 'number' ? key(a) - key(b) : String(key(a)).localeCompare(String(key(b)), 'ru')));
     }
     const newRow = (data = {}) => { const id = store.create({ parent: dbId, ...data }); return id; };
@@ -117,6 +152,7 @@ export function renderDatabase(host, dbId) {
     ]);
     const addProp = (anchor) => menu(anchor, ['Тип свойства', ...Object.entries(TYPES).map(([type, [icon, label]]) => [icon, label, async () => {
       const finish = async (extra = {}) => { const name = await ask('Название свойства', label); if (name) saveProps([...store.page(dbId).props, { id: uid(), name, type, ...(type === 'status' ? { options: statusOptions() } : {}), ...extra }]); };
+      if (type === 'rollup') return rollupMenu(anchor, dbId, finish);
       if (type !== 'relation') return finish();
       menu(anchor, ['Связать с базой', ...store.all().filter((x) => x.type === 'database' && store.alive(x)).map((x) => [x.icon || '🗂', x.title || 'Без названия', () => finish({ target: x.id })])]);
     }])]);
@@ -154,22 +190,30 @@ export function renderDatabase(host, dbId) {
         { onOpen: open, rerender: draw, onCreate: (start) => open(newRow({ [`p:${dp.id}`]: { start } })) });
     }
 
-    const viewTypes = [['table', '▦', 'Таблица'], ['board', '▥', 'Доска'], ['list', '≡', 'Список'], ['gallery', '▣', 'Галерея'], ['calendar', '📅', 'Календарь']];
-    const bar = h('div.db-bar', {},
-      h('div.tabs', {}, views.map((v, i) => h(`button.tab${v.id === view.id ? '.on' : ''}`, { onclick: (e) => {
+    const addView = (e) => menu(e.currentTarget, ['Новый вид', ...VIEW_TYPES.map(([type, ic, label]) => [ic, label, () => { st.view = views.length; store.update(dbId, { views: [...views, { id: uid(), name: label, type }] }); }])]);
+    const tabs = embed
+      ? [h('button.tab.on', { onclick: (e) => menu(e.currentTarget, ['Как показывать', ...VIEW_TYPES.map(([type, ic, label]) => [ic, `${label}${type === view.type ? ' ✓' : ''}`, () => saveView({ type })])]) }, VIEW_TYPES.find((v) => v[0] === view.type)?.[2] || 'Вид', icon('down'))]
+      : [views.map((v, i) => h(`button.tab${v.id === view.id ? '.on' : ''}`, { onclick: (e) => {
         if (v.id !== view.id) { st.view = i; draw(); return; }
         menu(e.currentTarget, [['✎', 'Переименовать', async () => { const name = await ask('Название вида', v.name); if (name) saveView({ name }); }], views.length > 1 ? ['🗑', 'Удалить вид', () => { st.view = 0; store.update(dbId, { views: views.filter((x) => x.id !== v.id) }); }] : null]);
-      } }, v.name)), h('button.tab', { onclick: (e) => menu(e.currentTarget, ['Новый вид', ...viewTypes.map(([type, icon, name]) => [icon, name, () => { st.view = views.length; store.update(dbId, { views: [...views, { id: uid(), name, type }] }); }])]) }, '＋')),
+      } }, v.name)), h('button.tab', { onclick: addView }, '＋')];
+    const templates = db.templates || [];
+    const templateMenu = (e) => menu(e.currentTarget, ['Создать по шаблону', ...templates.map((t) => [t.icon || '📄', t.name, async () => open(await fromTemplate(dbId, t))]), '-',
+      ...templates.map((t) => ['🗑', `Удалить «${t.name}»`, () => store.update(dbId, { templates: templates.filter((x) => x.id !== t.id) })])]);
+    const bar = h('div.db-bar', {},
+      h('div.tabs', {}, tabs),
       h('div.row', {},
         h('button.btn', { class: view.filters?.length ? 'active' : '', onclick: (e) => filterPanel(e.currentTarget, [titleProp, ...props], view, saveView) }, 'Фильтр'),
         h('button.btn', { class: view.sort ? 'active' : '', onclick: (e) => menu(e.currentTarget, [...[titleProp, ...props].flatMap((p) => [['↑', p.name, () => saveView({ sort: { prop: p.id, dir: 1 } })], ['↓', p.name, () => saveView({ sort: { prop: p.id, dir: -1 } })]]), ['✕', 'Без сортировки', () => saveView({ sort: null })]]) }, 'Сортировка'),
         view.type === 'board' ? h('button.btn', { onclick: (e) => menu(e.currentTarget, props.filter((p) => ['select', 'status'].includes(p.type)).map((p) => ['◉', p.name, () => saveView({ group: p.id })])) }, 'Группы') : null,
-        h('input.field.small', { placeholder: 'Поиск…', value: st.search, oninput: (e) => { st.search = e.target.value; clearTimeout(st.t); st.t = setTimeout(() => { draw(); const s = host.querySelector('.db-bar input'); s?.focus(); s?.setSelectionRange(99, 99); }, 250); } }),
-        h('button.btn', { onclick: (e) => addProp(e.currentTarget) }, '＋ Свойство'),
-        h('button.btn.primary', { onclick: () => open(newRow()) }, 'Создать')));
+        embed ? null : h('input.field.small', { placeholder: 'Поиск…', value: st.search, oninput: (e) => { st.search = e.target.value; clearTimeout(st.t); st.t = setTimeout(() => { draw(); const s = host.querySelector('.db-bar input'); s?.focus(); s?.setSelectionRange(99, 99); }, 250); } }),
+        embed ? null : h('button.btn', { onclick: (e) => addProp(e.currentTarget) }, '＋ Свойство'),
+        h('button.btn.primary', { onclick: () => open(newRow()) }, 'Создать'),
+        templates.length ? h('button.btn', { title: 'Шаблоны', onclick: templateMenu }, icon('template'), icon('down')) : null));
     host.replaceChildren(bar, body);
   };
   draw();
+  if (embed) embed.draw = draw;
   return store.on(() => { if (!(host.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) draw(); });
 }
 
@@ -177,10 +221,33 @@ function filterPanel(anchor, props, view, saveView) {
   const filters = view.filters || [];
   const prop = h('select.field', {}, props.map((p) => h('option', { value: p.id }, p.name)));
   const op = h('select.field', {}, Object.entries(ops).map(([k, [l]]) => h('option', { value: k }, l)));
-  const val = h('input.field', { placeholder: 'Значение' });
+  let val;
+  const valBox = h('div');
+  const pickVal = () => {
+    const chosen = props.find((p) => p.id === prop.value);
+    val = chosen?.options ? h('select.field', {}, chosen.options.map((o) => h('option', { value: o.name }, o.name))) : h('input.field', { placeholder: 'Значение' });
+    if (chosen?.options) op.value = 'is';
+    valBox.replaceChildren(val);
+  };
+  prop.onchange = pickVal; pickVal();
   popover(anchor, h('div.pad', {},
     filters.map((f, i) => h('div.row', {}, `${props.find((p) => p.id === f.prop)?.name} ${ops[f.op][0]} ${f.value}`, h('button.icon-btn', { onclick: () => { closePopovers(); saveView({ filters: filters.filter((_, n) => n !== i) }); } }, '✕'))),
-    prop, op, val, h('button.btn.primary', { onclick: () => { closePopovers(); saveView({ filters: [...filters, { prop: prop.value, op: op.value, value: val.value }] }); } }, 'Добавить фильтр')));
+    prop, op, valBox, h('button.btn.primary', { onclick: () => { closePopovers(); saveView({ filters: [...filters, { prop: prop.value, op: op.value, value: val.value }] }); } }, 'Добавить фильтр')));
 }
 
 export const coverStyle = (c) => (c.startsWith('/f/') ? `background-image:url("${c.replace(/["\\]/g, '')}")` : `background-image:${/^linear-gradient\([#\w\s,%()-]+\)$/.test(c) ? c : 'none'}`);
+
+/** Сводка: сначала по какой связи считать (своей или той, что ссылается сюда), потом что. */
+function rollupMenu(anchor, dbId, finish) {
+  const db = store.page(dbId);
+  const own = (db.props || []).filter((p) => p.type === 'relation').map((p) => [`${p.name} → ${store.page(p.target)?.title || '?'}`, { rel: p.id }, p.target]);
+  const back = store.all().filter((x) => x.type === 'database' && store.alive(x)).flatMap((x) => (x.props || []).filter((p) => p.type === 'relation' && p.target === dbId).map((p) => [`${x.title} (где «${p.name}» — эта запись)`, { back: { db: x.id, prop: p.id } }, x.id]));
+  const links = [...own, ...back];
+  if (!links.length) return toast('Сначала нужна связь между базами');
+  menu(anchor, ['По какой связи', ...links.map(([label, via, target]) => ['↗', label, () => menu(anchor, ['Что посчитать', ...Object.entries(ROLLUPS).map(([fn, l]) => ['Σ', l, () => {
+    if (!['sum', 'avg', 'min', 'max', 'list'].includes(fn)) return finish({ ...via, fn });
+    const fields = (store.page(target).props || []).filter((p) => (fn === 'list' ? p.type !== 'rollup' : p.type === 'number'));
+    if (!fields.length && fn !== 'list') return toast('В той базе нет числовых свойств');
+    menu(anchor, ['Какое поле', ...(fn === 'list' ? [['Aa', 'Название', () => finish({ ...via, fn })]] : []), ...fields.map((p) => ['#', p.name, () => finish({ ...via, fn, of: p.id })])]);
+  }])])])]);
+}

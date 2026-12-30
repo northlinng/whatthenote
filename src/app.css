@@ -418,5 +418,32 @@ body.dropping::after{content:'Отпускай, импортирую';position:f
 body:has(.ai-input textarea:focus) .tabbar{display:none}
 }
 .chats-sheet{display:flex;flex-direction:column;gap:2px;min-width:240px}.chats-sheet .chat-item>.icon-btn{opacity:1}
+/* дерево: ровные отступы, крупные цели под палец */
+.nav-item{position:relative;padding:0 4px 0 calc(2px + var(--depth,0) * 14px)!important}
+.twist{width:24px;height:26px;flex:none;border-radius:8px}.twist.leaf{pointer-events:none}
+.nav-item a{align-items:center;-webkit-touch-callout:none}.nav-more{display:block;font-size:12.5px;color:var(--muted);padding:5px 8px 5px calc(52px + var(--depth,0) * 14px)}
+.nav-item.lifted{background:var(--card);box-shadow:var(--soft);transform:scale(1.02)}
+.nav-item.drop-inside,.tree-root.drop-inside{background:color-mix(in srgb,var(--text) 12%,transparent);box-shadow:inset 0 0 0 1.5px var(--text);border-radius:12px}
+.nav-item.drop-before::before,.nav-item.drop-after::after{content:'';position:absolute;left:calc(8px + var(--depth,0) * 14px);right:8px;height:3px;border-radius:3px;background:var(--text)}
+.nav-item.drop-before::before{top:-2px}.nav-item.drop-after::after{bottom:-2px}
+.drag-ghost{position:fixed;left:0;top:0;z-index:99;display:flex;gap:8px;align-items:center;max-width:220px;padding:8px 14px;border-radius:999px;background:var(--card);box-shadow:var(--shadow);font-weight:600;white-space:nowrap;overflow:hidden;pointer-events:none}
+body.moving{cursor:grabbing;-webkit-user-select:none;user-select:none}
+.toast{display:flex;align-items:center;gap:12px;white-space:nowrap;max-width:calc(100vw - 24px)}
+
+/* подстраницы */
+.subpages:empty{display:none}.subpages{margin:28px 0 8px}
+.sub-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;color:var(--muted);font-weight:600;font-size:13px}.sub-head .seg button{padding:4px 11px;font-size:12.5px}
+.sub-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.sub-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:6px 6px 12px;border-radius:22px;background:var(--card);box-shadow:var(--soft);text-align:left;text-decoration:none!important;transition:transform .2s var(--ease)}.sub-card:hover{transform:translateY(-2px)}
+.sub-cover{display:grid;place-items:center;height:84px;border-radius:17px;background:var(--hover) center/cover;font-size:30px}
+.sub-card b,.sub-card small{padding:0 8px}.sub-card b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sub-card small{min-height:2.8em;font-size:12px;line-height:1.4}
+.sub-card.new{align-items:center;justify-content:center;gap:8px;min-height:150px;background:var(--hover);box-shadow:none;color:var(--muted)}
+.sub-list{display:flex;flex-direction:column;gap:2px}.sub-list .list-row{justify-content:flex-start;text-decoration:none}
+.progress{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}.progress .bar{width:70px;height:6px;border-radius:9px;background:var(--hover);overflow:hidden}.progress .bar>span{display:block;height:100%;border-radius:9px;background:var(--text)}
+.db-bar .tab .ic,.db-bar .btn .ic{width:14px;height:14px}
+
+.db .title-cell{white-space:nowrap}.db .title-cell .open{margin-left:10px}
+.dbview .db-bar{gap:6px}.dbview .db-bar .btn,.dbview .db-bar .tab{padding:5px 11px;font-size:13px}
+
 @media print{.wall,.chats,.ai-input{display:none!important}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}

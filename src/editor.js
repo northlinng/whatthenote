@@ -44,7 +44,18 @@ async function insertFiles(editor, files, pos) {
   }
 }
 
-export const mdToHtml = (md) => marked.parse(
+// «:::columns … +++ … :::» → колонки
+export const mdToHtml = (md) => {
+  const parts = [];
+  const rest = String(md).replace(/^:::\s*columns\s*\n([\s\S]*?)^:::\s*$/gm, (_, body) => {
+    const cols = body.split(/^\+\+\+\s*$/m).slice(0, 4);
+    if (cols.length < 2) return body;
+    parts.push(`<div data-columns>${cols.map((c) => `<div data-column>${plainMd(c)}</div>`).join('')}</div>`);
+    return `\n<!--cols${parts.length - 1}-->\n`;
+  });
+  return plainMd(rest).replace(/<!--cols(\d+)-->/g, (_, i) => parts[i] || '');
+};
+const plainMd = (md) => marked.parse(
   // «[ ] дело» без дефиса — тоже чекбокс
   String(md).replace(/^(\s*)\[( |x|X)?\]\s+/gm, (_, s, x) => `${s}- [${x || ' '}] `), { gfm: true })
   // > [!💡] текст → выноска

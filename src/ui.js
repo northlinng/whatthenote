@@ -73,8 +73,10 @@ export function modal(title, content) {
 }
 export function toast(msg, action) {
   const el = h('div.toast', {}, msg, action ? h('button', { onclick: action[1] }, action[0]) : null);
+  document.querySelectorAll('.toast').forEach((x) => x.remove());
+  el.addEventListener('click', () => dismiss(el));
   document.body.append(el);
-  if (!action) setTimeout(() => dismiss(el), 3500);
+  setTimeout(() => dismiss(el), action ? 6000 : 3000);
 }
 export function confirmBox(title, ok = 'Да') {
   return new Promise((resolve) => {

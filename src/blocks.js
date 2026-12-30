@@ -352,11 +352,19 @@ export const SyncedBlock = Node.create({
 // живой вид базы прямо на странице: тот же компонент, что и на странице самой базы
 export const DbView = Node.create({
   name: 'dbView', group: 'block', atom: true, selectable: true, draggable: false,
-  addAttributes: () => ({ id: { default: '', parseHTML: (el) => el.getAttribute('data-id'), renderHTML: (a) => ({ 'data-id': a.id }) } }),
+  addAttributes: () => ({
+    id: { default: '', parseHTML: (el) => el.getAttribute('data-id'), renderHTML: (a) => ({ 'data-id': a.id }) },
+    view: { default: null, parseHTML: (el) => { try { return JSON.parse(el.getAttribute('data-view')); } catch { return null; } }, renderHTML: (a) => (a.view ? { 'data-view': JSON.stringify(a.view) } : {}) },
+  }),
   parseHTML: () => [{ tag: 'div[data-dbview]' }],
   renderHTML: ({ HTMLAttributes: a }) => ['div', { ...a, 'data-dbview': '' }, ['a', { href: `#/p/${a['data-id']}` }, 'База данных']],
-  addNodeView: () => ({ node }) => {
+  addNodeView: () => ({ node, editor, getPos }) => {
     const id = node.attrs.id;
+    let current = node;
+    const embed = {
+      get: () => current.attrs.view || {},
+      set: (patch) => { if (editor.isEditable) editor.view.dispatch(editor.state.tr.setNodeMarkup(getPos(), null, { ...current.attrs, view: { ...current.attrs.view, ...patch } })); },
+    };
     const title = h('a.dbview-title', { href: `#/p/${id}` });
     const body = h('div');
     const dom = h('div.dbview', { contenteditable: 'false' }, title, body);
@@ -365,8 +373,11 @@ export const DbView = Node.create({
     if (db?.type === 'database' && db.views) {
       const paint = () => { const p = store.page(id); title.textContent = p ? `${p.icon || '🗂'} ${p.title || 'Без названия'}` : 'База удалена'; };
       paint(); offTitle = store.on(paint);
-      off = renderDatabase(body, id);
+      off = renderDatabase(body, id, embed);
     } else title.textContent = 'База не найдена';
-    return { dom, stopEvent: () => true, ignoreMutation: () => true, destroy: () => { off?.(); offTitle?.(); } };
+    return {
+      dom, stopEvent: () => true, ignoreMutation: () => true, destroy: () => { off?.(); offTitle?.(); },
+      update: (n) => { if (n.type !== current.type || n.attrs.id !== id) return false; current = n; embed.draw?.(); return true; },
+    };
   },
 });

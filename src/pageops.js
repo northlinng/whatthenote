@@ -1,6 +1,7 @@
 // Действия над страницей: одно меню и для «⋯», и для правого клика, и для долгого нажатия.
 import { store } from './store.js';
-import { menu, modal, toast, ask, pickFile, h } from './ui.js';
+import { menu, modal, toast, ask, pickFile, h, uid } from './ui.js';
+import { SUB_MODES } from './subpages.js';
 import { pIcon } from './icons.js';
 import { app, go, name, guard, canEdit } from './state.js';
 import { exportPage, importFiles, getContent, getRaw, setContent } from './io.js';
@@ -24,7 +25,6 @@ export function trashPage(id) {
   store.update(id, { trashed: Date.now() });
   if (location.hash.split('/')[2] === id) go('#/home');
   toast(`«${name(store.page(id))}» в корзине`, ['Вернуть', () => store.update(id, { trashed: 0 })]);
-  setTimeout(() => document.querySelector('.toast:last-of-type')?.remove(), 6000);
 }
 
 export function pageMenu(anchor, id, { open = true } = {}) {
@@ -47,6 +47,14 @@ export function pageMenu(anchor, id, { open = true } = {}) {
     db || !edit ? null : ['text', 'Шрифт…', () => menu(anchor, ['Шрифт страницы', ...[['', 'sans', 'Обычный'], ['serif', 'serif', 'С засечками'], ['mono', 'mono', 'Моно']].map(([v, k, l]) => [h(`span.font-${k}`, {}, 'Ag'), `${l}${(p.font || '') === v ? ' ✓' : ''}`, () => store.update(id, { font: v })])])],
     db || !edit ? null : ['text', p.small ? 'Обычный размер текста' : 'Мелкий текст', () => store.update(id, { small: !p.small })],
     db ? null : ['filter', 'Счётчик слов', () => guard(async () => { const { text } = await getContent(id); const words = text.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu)?.length || 0; modal('Статистика страницы', h('p', {}, `Слов: ${words}`, h('br'), `Символов: ${text.replace(/\n/g, '').length}`, h('br'), `Изменена: ${new Date(p.updated).toLocaleString('ru')}`)); })],
+    !edit || store.page(p.parent)?.type !== 'database' ? null : ['template', 'Сохранить как шаблон базы', () => guard(async () => {
+      const label = await ask('Название шаблона', p.title); if (!label) return;
+      const values = Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('p:')));
+      const tpl = { id: uid(), name: label, icon: p.icon, content: await getRaw(id), values };
+      store.update(p.parent, { templates: [...(store.page(p.parent).templates || []), tpl] });
+      toast('Шаблон сохранён, он у кнопки «Создать»');
+    })],
+    db || !edit || !store.children(id).length ? null : ['list', 'Подстраницы…', () => menu(anchor, ['Как показывать', ...SUB_MODES.map(([v, l]) => ['list', `${l}${(p.sub || 'list') === v ? ' ✓' : ''}`, () => store.update(id, { sub: v })])])],
     ['download', db ? 'Экспорт CSV' : 'Экспорт Markdown', () => exportPage(id, 'md')],
     db ? null : ['download', 'Экспорт HTML', () => exportPage(id, 'html')],
     ['print', 'Печать / PDF', async () => { if (location.hash.split('/')[2] !== id) { go(`#/p/${id}`); await new Promise((r) => setTimeout(r, 500)); } print(); }],

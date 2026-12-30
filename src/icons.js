@@ -75,3 +75,4 @@ const GLYPH = {
   '¶': 'text', '☑': 'check', '•': 'list', '❝': 'quote', '💡': 'bulb', '</>': 'code', '—': 'minus', '▦': 'table', '▥': 'board', '▣': 'template', '≡': 'list', '🖼': 'image', '📎': 'upload', '🔗': 'link', '📄': 'page', '↗': 'external', '🗂': 'db', '📅': 'calendar', '🗓': 'calendar', '⏰': 'clock', '👤': 'user', '👥': 'users', '🔖': 'link', '⟳': 'refresh', '⟲': 'refresh', '✨': 'ai', '🎨': 'palette', '⊟': 'minus', '▤': 'table', '✍️': 'edit', '📋': 'list', '🩹': 'check', '🌐': 'refresh', '✅': 'check', '💬': 'ai', '⚙': 'settings', '🏠': 'home', 'Aa': 'text', 'аа': 'text', '#': 'filter', '☀': 'sun', '☾': 'moon', '◐': 'auto', '◉': 'check', '→': 'chevron', '·': 'chevron',
 };
 export const glyph = (g) => (typeof g === 'string' && (P[g] ? icon(g) : GLYPH[g] ? icon(GLYPH[g]) : null)) || g;
+export const pageIcon = pIcon;

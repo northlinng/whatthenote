@@ -2,11 +2,11 @@
 import { store, api } from './store.js';
 import { setContent, getRaw } from './io.js';
 import { mdToHtml, headless } from './editor.js';
-import { statusOptions, option, textValue } from './database.js';
+import { statusOptions, option, textValue, ROLLUPS } from './database.js';
 import { eventsDb } from './templates.js';
 import { uid } from './ui.js';
 import { app, refreshMe } from './state.js';
-import { findPage, linkify, linkifyAll } from './links.js';
+import { findPage, linkify, linkifyAll, norm, viewConfig } from './links.js';
 import { duplicate } from './pageops.js';
 import { setPrefs, WALLS } from './look.js';
 
@@ -33,11 +33,19 @@ const ACTIONS = `КАК ДЕЙСТВОВАТЬ. Чтобы что-то сдел�
 {"do":"trash","page":"<id>"}
 {"do":"fix_links"} — превратить все [[Названия]] и [Названия] в тексте страниц в рабочие ссылки
 {"do":"appearance","theme":"dark|light|auto","wallpaper":"none|dots|grid|lines|diag|waves|stars|crosses|rings|topo"}
-Типы свойств: text, number, select, multi, status, date, check, url, email, phone, relation, created, updated.
+{"do":"add_property","database":"<id или название>","prop":СВОЙСТВО} — новое свойство в существующей базе
+{"do":"add_view","database":"<id или название>","view":ВИД}
+{"do":"add_template","database":"<id или название>","name":"…","icon":"…","markdown":"…","values":{}} — шаблон записи, появится у кнопки «Создать»
+  ВИД: {"type":"table|board|list|gallery|calendar","name":"…","filters":[{"prop":"Статус","op":"is|isnt|contains|not|empty|filled","value":"В работе"}],"sort":{"prop":"Срок","dir":"asc|desc"},"group":"Статус"}
+  В узле-базе можно: "views":[ВИД,…], "templates":[{"name":"…","icon":"…","markdown":"…","values":{}}]
+  Сводка (rollup): {"name":"Прогресс","type":"rollup","backlink":"Задачи.Проект","fn":"done"} — считает записи базы «Задачи», у которых связь «Проект» указывает на эту запись. Или по своей связи: {"type":"rollup","relation":"Задачи","of":"Часы","fn":"sum"}. fn: count, done (% готовых), sum, avg, min, max, list
+  В узле-странице можно "subpages":"cards|list|off" — как показывать подстраницы под текстом (cards — карточки-галерея). То же поле есть у edit_page.
+Типы свойств: rollup, text, number, select, multi, status, date, check, url, email, phone, relation, created, updated.
 
 РАЗМЕТКА markdown внутри JSON: заголовки, списки, чек-листы «- [ ] », таблицы, цитаты, код, ссылки, выноска «> [!💡] текст», разделитель «---».
 - Ссылка на страницу или базу воркспейса: [[Точное название]]. Только двойные скобки, только существующие или создаваемые тобой названия.
-- Живой виджет базы на странице: отдельной строкой {{база:Точное название}}. Используй это для дашбордов («в фокусе», «горящее») вместо переписывания задач текстом.
+- Живой виджет базы на странице: отдельной строкой {{база:Точное название}}. Свой вид с фильтром (linked view): {{база:Задачи | вид=доска; фильтр=Статус:В работе; фильтр=Приоритет!=Низкий; сорт=-Срок}}. Используй это для дашбордов («в фокусе», «горящее») вместо переписывания задач текстом.
+- Колонки: строка «:::columns», содержимое первой колонки, строка «+++», содержимое второй (всего 2–4), строка «:::».
 - Одинарные квадратные скобки для плейсхолдеров не пиши — пиши обычный текст курсивом.
 
 ПРАВИЛА:
@@ -127,6 +135,9 @@ const LABELS = {
   update_rows: (a) => `Обновить в базе «${title(a.database)}», записей: ${list(a.rows).length}`,
   add_event: (a) => `Добавить в календарь «${str(a.title, 60)}» на ${str(a.start, 16).replace('T', ' ')}`,
   trash: (a) => `В корзину: «${title(a.page)}»`,
+  add_property: (a) => `Новое свойство «${str(a.prop?.name, 40)}» в «${title(a.database)}»`,
+  add_view: (a) => `Новый вид «${str(a.view?.name || a.view?.type, 40)}» в «${title(a.database)}»`,
+  add_template: (a) => `Шаблон «${str(a.name, 40)}» в «${title(a.database)}»`,
   fix_links: () => 'Оживить ссылки в тексте страниц',
   appearance: () => 'Поменять оформление',
 };
@@ -141,7 +152,7 @@ export function safeHtml(md) {
   return dom.body.innerHTML;
 }
 
-const TYPES = ['text', 'number', 'select', 'multi', 'status', 'date', 'check', 'url', 'email', 'phone', 'relation', 'created', 'updated'];
+const TYPES = ['rollup', 'text', 'number', 'select', 'multi', 'status', 'date', 'check', 'url', 'email', 'phone', 'relation', 'created', 'updated'];
 const VIEWS = { table: 'Таблица', board: 'Доска', list: 'Список', gallery: 'Галерея', calendar: 'Календарь' };
 const isDate = (v) => /^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$/.test(v);
 
@@ -174,17 +185,47 @@ async function addRows(dbId, rows) {
   store.update(dbId, { props });
 }
 
-function makeDatabase(a, parent) {
-  const props = list(a.props, 30).map((p) => {
-    const type = TYPES.includes(p.type) ? p.type : 'text';
-    const options = list(p.options, 30).map((o, i) => option(str(o?.name ?? o, 60), i));
-    return { id: uid(), name: str(p.name, 60), type,
-      ...(type === 'status' ? { options: options.length ? options : statusOptions() } : type === 'select' || type === 'multi' ? { options } : {}),
-      ...(type === 'relation' ? { want: str(p.target) } : {}) };
+function makeProp(p) {
+  const type = TYPES.includes(p.type) ? p.type : 'text';
+  const options = list(p.options, 30).map((o, i) => option(str(o?.name ?? o, 60), i));
+  return { id: uid(), name: str(p.name, 60), type,
+    ...(type === 'status' ? { options: options.length ? options : statusOptions() } : type === 'select' || type === 'multi' ? { options } : {}),
+    ...(type === 'relation' ? { want: str(p.target) } : {}),
+    ...(type === 'rollup' ? { spec: { relation: str(p.relation), backlink: str(p.backlink), of: str(p.of), fn: Object.keys(ROLLUPS).includes(p.fn) ? p.fn : 'count' } } : {}) };
+}
+/** Сводки разрешаются после связей: им нужны чужие id. */
+function resolveRollups(dbId) {
+  const props = (store.page(dbId).props || []).map(({ spec, ...p }) => {
+    if (p.type !== 'rollup' || !spec) return p;
+    const mine = store.page(dbId).props.find((x) => x.type === 'relation' && norm(x.name) === norm(spec.relation));
+    let via = mine ? { rel: mine.id } : null; let target = mine?.target;
+    if (spec.backlink) {
+      const [dbName, propName] = spec.backlink.split('.');
+      const from = findPage(dbName, 'database');
+      const rel = from?.props?.find((x) => x.type === 'relation' && (propName ? norm(x.name) === norm(propName) : x.target === dbId));
+      if (rel) { via = { back: { db: from.id, prop: rel.id } }; target = from.id; }
+    }
+    const of = target && store.page(target)?.props?.find((x) => norm(x.name) === norm(spec.of));
+    return { ...p, ...(via || {}), fn: spec.fn, ...(of ? { of: of.id } : {}) };
   });
+  store.update(dbId, { props });
+}
+async function addTemplates(dbId, templates) {
+  const props = structuredClone(store.page(dbId).props || []);
+  const made = list(templates, 20).map((t) => ({ id: uid(), name: str(t.name, 60) || 'Шаблон', icon: str(t.icon, 8), content: safeHtml(t.markdown), values: toValues(props, t.values) }));
+  if (made.length) store.update(dbId, { props, templates: [...(store.page(dbId).templates || []), ...made] });
+}
+function makeView(db, v) {
+  const type = VIEWS[v?.type] ? v.type : 'table';
+  const status = db.props.find((p) => p.type === 'status');
+  return { id: uid(), name: str(v?.name, 40) || VIEWS[type], ...(type === 'board' && status ? { group: status.id } : {}), ...viewConfig(db, v), type };
+}
+
+function makeDatabase(a, parent) {
+  const props = list(a.props, 30).map(makeProp);
   const status = props.find((p) => p.type === 'status');
   const asked = list(a.views, 8).filter((v) => VIEWS[v?.type]);
-  const views = (asked.length ? asked : [{ type: 'table' }, ...(status ? [{ type: 'board' }] : [])]).map((v) => ({ id: uid(), type: v.type, name: str(v.name, 40) || VIEWS[v.type], ...(v.type === 'board' && status ? { group: status.id } : {}) }));
+  const views = (asked.length ? asked : [{ type: 'table' }, ...(status ? [{ type: 'board' }] : [])]).map((v) => makeView({ props }, v));
   return store.create({ title: str(a.title), icon: str(a.icon, 8), type: 'database', parent, props, views, fav: !!a.favorite });
 }
 
@@ -193,7 +234,7 @@ async function build(nodes, parent, made = { pages: [], dbs: [] }, depth = 0) {
   for (const n of list(nodes)) {
     if (made.pages.length + made.dbs.length >= 300 || depth > 5) break;
     if (n.type === 'database') { made.dbs.push({ id: makeDatabase(n, parent), node: n }); continue; }
-    const id = store.create({ title: str(n.title), icon: str(n.icon, 8), parent, fav: !!n.favorite, order: Date.now() + made.pages.length });
+    const id = store.create({ title: str(n.title), icon: str(n.icon, 8), parent, fav: !!n.favorite, order: Date.now() + made.pages.length, ...(['cards', 'list', 'off'].includes(n.subpages) ? { sub: n.subpages } : {}) });
     made.pages.push({ id, node: n });
     await build(n.children, id, made, depth + 1);
   }
@@ -202,10 +243,10 @@ async function build(nodes, parent, made = { pages: [], dbs: [] }, depth = 0) {
     const props = store.page(id).props.map(({ want, ...p }) => (p.type === 'relation' ? { ...p, target: made.dbs.find((d) => d.node.title === want)?.id || findPage(want, 'database')?.id || id } : p));
     store.update(id, { props });
   }
-  for (const { id, node } of made.dbs) await addRows(id, node.rows);
+  for (const { id } of made.dbs) resolveRollups(id);
+  for (const { id, node } of made.dbs) { await addRows(id, node.rows); await addTemplates(id, node.templates); }
   for (const { id, node } of made.pages) {
-    const links = list(node.children).map((c) => `[[${c.title}]]`).join('\n\n');
-    await setContent(id, safeHtml(node.markdown || links));
+    if (node.markdown) await setContent(id, safeHtml(node.markdown));
   }
   await linkifyAll(made.pages.map((p) => p.id));
   return made;
@@ -265,7 +306,7 @@ export async function perform(a) {
       parent = a.parent ? need(a.parent).id : null;
       for (let x = parent && store.page(parent), i = 0; x && i < 50; x = x.parent && store.page(x.parent), i++) if (x.id === p.id) throw new Error('Страницу нельзя положить внутрь самой себя');
     }
-    store.update(p.id, { ...(a.title ? { title: str(a.title) } : {}), ...(a.icon !== undefined ? { icon: str(a.icon, 8) } : {}), ...(a.favorite !== undefined ? { fav: !!a.favorite } : {}), ...(parent !== undefined ? { parent } : {}) });
+    store.update(p.id, { ...(a.title ? { title: str(a.title) } : {}), ...(a.icon !== undefined ? { icon: str(a.icon, 8) } : {}), ...(a.favorite !== undefined ? { fav: !!a.favorite } : {}), ...(['cards', 'list', 'off'].includes(a.subpages) ? { sub: a.subpages } : {}), ...(parent !== undefined ? { parent } : {}) });
     return page(p.id);
   }
   if (a.do === 'add_rows') { const db = need(a.database, 'database'); await addRows(db.id, a.rows); return page(db.id); }
@@ -279,6 +320,17 @@ export async function perform(a) {
     store.update(db.id, { props });
     return page(db.id);
   }
+  if (a.do === 'add_property') {
+    const db = need(a.database, 'database');
+    const prop = makeProp(a.prop || {});
+    if (prop.type === 'relation') prop.target = findPage(prop.want, 'database')?.id || db.id;
+    delete prop.want;
+    store.update(db.id, { props: [...(db.props || []), prop] });
+    resolveRollups(db.id);
+    return page(db.id);
+  }
+  if (a.do === 'add_view') { const db = need(a.database, 'database'); store.update(db.id, { views: [...(db.views || []), makeView({ ...db, props: db.props || [] }, a.view || {})] }); return page(db.id); }
+  if (a.do === 'add_template') { const db = need(a.database, 'database'); await addTemplates(db.id, [a]); return page(db.id); }
   if (a.do === 'add_event') {
     if (!isDate(a.start)) throw new Error('ИИ дал кривую дату');
     const db = eventsDb();

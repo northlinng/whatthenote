@@ -1,7 +1,9 @@
 import { h, menu, toast, ask, confirmBox, emojiPicker, pickFile, closePopovers, dismiss } from './ui.js';
-import { icon, pIcon } from './icons.js';
+import { icon, pIcon, pageIcon } from './icons.js';
 import { api, store } from './store.js';
 import { mountEditor } from './editor.js';
+import { tree, reveal, initTreeDrag } from './sidetree.js';
+import { subpages } from './subpages.js';
 import { renderDatabase, initDatabase, display, editValue, coverStyle, TYPES } from './database.js';
 import { calendarView, fmtDate } from './calendar.js';
 import { app, local, go, name, guard, canEdit, refreshMe, events } from './state.js';
@@ -18,7 +20,6 @@ import { settings } from './settings.js';
 const root = document.getElementById('app');
 let cleanup = [];
 const calState = { mode: 'days', cursor: new Date(), hidden: new Set() };
-const pageIcon = pIcon;
 applyLook();
 // свайп от левого края открывает меню, свайп влево закрывает
 let swipeReady = false;
@@ -110,19 +111,6 @@ async function openWorkspace(w, { blank = false } = {}) {
   shell();
 }
 let sidebar;
-function tree(parent, depth = 0) {
-  const open = new Set(local.get('wtn-open') || []);
-  return store.children(parent).filter((p) => store.page(p.parent)?.type !== 'database').map((p) => {
-    const isOpen = open.has(p.id);
-    const current = location.hash.split('/')[2] === p.id;
-    return [h(`div.nav-item${current ? '.on' : ''}`, { 'data-page': p.id, style: `padding-left:${4 + depth * 14}px` },
-      h('button.twist', { onclick: () => { if (isOpen) open.delete(p.id); else open.add(p.id); local.set('wtn-open', [...open]); paintSidebar(); } }, icon('chevron', isOpen ? 'turn' : '')),
-      h('a', { href: `#/p/${p.id}` }, h('span.mi', {}, pageIcon(p)), h('span.ell', {}, name(p))),
-      canEdit() ? h('button.row-add', { title: 'Подстраница', onclick: () => { open.add(p.id); local.set('wtn-open', [...open]); go(`#/p/${store.create({ parent: p.id })}`); } }, icon('plus')) : null),
-    isOpen && depth < 8 ? (tree(p.id, depth + 1).length ? tree(p.id, depth + 1) : h('div.nav-empty', { style: `padding-left:${36 + depth * 14}px` }, 'Пусто внутри')) : null];
-  });
-}
-
 function paintSidebar() {
   if (!sidebar || !store.db) return;
   const scroll = sidebar.querySelector('.nav-scroll')?.scrollTop || 0;
@@ -134,7 +122,7 @@ function paintSidebar() {
     h('button.nav-link', { onclick: () => app.palette() }, h('span.mi', {}, icon('search')), 'Поиск'), link('#/home', 'home', 'Главная'), link('#/calendar', 'calendar', 'Календарь'), link('#/ai', 'ai', 'ИИ'),
     h('div.nav-scroll', {},
       favs.length ? [h('div.nav-title', {}, 'Избранное'), favs.map((p) => h('a.nav-link', { href: `#/p/${p.id}`, 'data-page': p.id }, h('span.mi', {}, pageIcon(p)), h('span.ell', {}, name(p))))] : null,
-      h('div.nav-title', {}, 'Страницы'), tree(null),
+      h('div.nav-title.tree-root', {}, 'Страницы'), h('div.tree', {}, tree()),
       canEdit() ? h('button.nav-link', { onclick: () => go(`#/p/${store.create()}`) }, h('span.mi', {}, icon('plus')), 'Новая страница') : null,
       canEdit() ? h('button.nav-link', { onclick: (e) => menu(e.currentTarget, ['Шаблоны', ...TEMPLATES.map(([i, l, make]) => [i, l, () => guard(async () => go(`#/p/${await make()}`))])]) }, h('span.mi', {}, icon('template')), 'Шаблоны') : null,
       link('#/trash', 'trash', 'Корзина')),
@@ -219,6 +207,7 @@ async function route() {
   blob.style.transform = `translateX(${Math.max(0, at) * 100}%)`; blob.style.opacity = at < 0 ? 0 : 1;
   // анимация только при переходе, не на каждой перерисовке от синка
   if (view !== 'ai') { main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter'); clearTimeout(main.t); main.t = setTimeout(() => main.classList.remove('enter'), 600); }
+  if (view === 'p') reveal(id);
   paintSidebar();
   const views = {
     p: () => pageView(id, my), home: () => home(main, cleanup), search, calendar, ai: () => aiScreen(main, crumbs, cleanup),
@@ -250,6 +239,7 @@ async function pageView(id, my) {
   const title = h('textarea.title', { placeholder: 'Без названия', rows: 1, value: page.title, readOnly: ro, oninput: () => { grow(); store.update(id, { title: title.value.replace(/\n/g, ' ') }); }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); body.querySelector('.ProseMirror')?.focus(); } } });
   const grow = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
   const body = h('div.page-body');
+  const subs = h('div.subpages');
   const comments = h('div.comments');
   const wrap = h(`div.page${page.type === 'database' || page.wide ? '.wide' : ''}`);
   const look = () => { const p = store.page(id); if (!p) return; wrap.classList.toggle('wide', p.type === 'database' || !!p.wide); wrap.classList.toggle('small-text', !!p.small); wrap.dataset.font = p.font || 'sans'; };
@@ -272,11 +262,12 @@ async function pageView(id, my) {
       h('button.icon-btn', { title: 'Действия', onclick: (e) => pageMenu(e.currentTarget, id, { open: false }) }, icon('dots')));
     crumbs.replaceChildren(h('div.path', {}, chain.map((x, i) => [i ? h('span.muted', {}, '/') : null, h('a', { href: `#/p/${x.id}`, 'data-page': x.id }, pageIcon(x), h('span.ell', {}, name(x)))])), ro ? '' : actions);
   };
-  wrap.append(head, title, props, body, page.type === 'database' ? '' : comments);
+  wrap.append(head, title, props, body, page.type === 'database' ? '' : subs, page.type === 'database' ? '' : comments);
   main.append(cover, wrap);
   paint();
   cleanup.push(store.on(paint));
   if (page.type === 'database') { cleanup.push(renderDatabase(body, id)); return; }
+  cleanup.push(subpages(subs, id));
   const editor = mountEditor(body, id, doc, ro);
   cleanup.push(editor.destroy);
   const bid = location.hash.split('/')[3];
@@ -323,5 +314,6 @@ function trash() {
 
 
 initNative();
+initTreeDrag();
 watchUpdates();
 boot().catch((e) => { console.error(e); root.textContent = `Не завелось: ${e.message}`; });
