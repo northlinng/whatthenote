@@ -2,7 +2,7 @@
 import { store, api } from './store.js';
 import { setContent, getRaw } from './io.js';
 import { mdToHtml, headless } from './editor.js';
-import { statusOptions, option, textValue, ROLLUPS } from './database.js';
+import { statusOptions, option, textValue, ROLLUPS, setRelation, pairRelation } from './database.js';
 import { eventsDb } from './templates.js';
 import { uid } from './ui.js';
 import { app, refreshMe } from './state.js';
@@ -36,11 +36,16 @@ const ACTIONS = `КАК ДЕЙСТВОВАТЬ. Чтобы что-то сдел�
 {"do":"add_property","database":"<id или название>","prop":СВОЙСТВО} — новое свойство в существующей базе
 {"do":"add_view","database":"<id или название>","view":ВИД}
 {"do":"add_template","database":"<id или название>","name":"…","icon":"…","markdown":"…","values":{}} — шаблон записи, появится у кнопки «Создать»
-  ВИД: {"type":"table|board|list|gallery|calendar","name":"…","filters":[{"prop":"Статус","op":"is|isnt|contains|not|empty|filled","value":"В работе"}],"sort":{"prop":"Срок","dir":"asc|desc"},"group":"Статус"}
+  ВИД: {"type":"table|board|timeline|calendar|list|gallery|chart","name":"…","filters":[{"prop":"Статус","op":"is","value":"В работе"}],"any":false,"sorts":[{"prop":"Срок","dir":"asc|desc"}],"group":"Статус","by":"Проект","date":"Срок","scale":"day|week|month","chart":{"kind":"bar|donut","x":"Статус","y":"Часы","fn":"sum|avg"}}
+  op: is, isnt, contains, not, starts, gt, lt, gte, lte, before, after, on, today, week, next7, overdue, checked, unchecked, empty, filled. any:true — хватит любого условия. group — колонки доски, by — группы в таблице/списке/галерее, date — по какой дате таймлайн и календарь. chart без y считает записи.
+  Формула: {"name":"Итого","type":"formula","expr":"prop(\\"Цена\\") * prop(\\"Кол-во\\")"} — синтаксис как в Notion (if, ifs, dateBetween, formatDate, round, contains и т.д.).
+  Двусторонняя связь: {"name":"Проект","type":"relation","target":"Проекты","back":"Задачи"} — back это название обратного свойства.
+  Подзадачи: в узле-базе "subitems":true, а у записи "parent":"название родительской записи".
+  Номера записей: {"name":"ID","type":"id","prefix":"TASK"}. Файлы: {"name":"Вложения","type":"files"}.
   В узле-базе можно: "views":[ВИД,…], "templates":[{"name":"…","icon":"…","markdown":"…","values":{}}]
   Сводка (rollup): {"name":"Прогресс","type":"rollup","backlink":"Задачи.Проект","fn":"done"} — считает записи базы «Задачи», у которых связь «Проект» указывает на эту запись. Или по своей связи: {"type":"rollup","relation":"Задачи","of":"Часы","fn":"sum"}. fn: count, done (% готовых), sum, avg, min, max, list
   В узле-странице можно "subpages":"cards|list|off" — как показывать подстраницы под текстом (cards — карточки-галерея). То же поле есть у edit_page.
-Типы свойств: rollup, text, number, select, multi, status, date, check, url, email, phone, relation, created, updated.
+Типы свойств: text, number, select, multi, status, date, check, url, email, phone, files, relation, rollup, formula, id, created, updated.
 
 РАЗМЕТКА markdown внутри JSON: заголовки, списки, чек-листы «- [ ] », таблицы, цитаты, код, ссылки, выноска «> [!💡] текст», разделитель «---».
 - Ссылка на страницу или базу воркспейса: [[Точное название]]. Только двойные скобки, только существующие или создаваемые тобой названия.
@@ -152,8 +157,8 @@ export function safeHtml(md) {
   return dom.body.innerHTML;
 }
 
-const TYPES = ['rollup', 'text', 'number', 'select', 'multi', 'status', 'date', 'check', 'url', 'email', 'phone', 'relation', 'created', 'updated'];
-const VIEWS = { table: 'Таблица', board: 'Доска', list: 'Список', gallery: 'Галерея', calendar: 'Календарь' };
+const TYPES = ['formula', 'id', 'files', 'rollup', 'text', 'number', 'select', 'multi', 'status', 'date', 'check', 'url', 'email', 'phone', 'relation', 'created', 'updated'];
+const VIEWS = { table: 'Таблица', board: 'Доска', timeline: 'Таймлайн', calendar: 'Календарь', list: 'Список', gallery: 'Галерея', chart: 'Диаграмма' };
 const isDate = (v) => /^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$/.test(v);
 
 /** Значения по именам свойств → по их id; новые варианты select создаются на лету. */
@@ -175,14 +180,30 @@ function toValues(props, values) {
   }
   return out;
 }
-async function addRows(dbId, rows) {
+async function addRows(dbId, rows, later) {
   const props = structuredClone(store.page(dbId).props || []);
+  const relations = props.filter((p) => p.type === 'relation');
+  const links = [];
+  const made = [];
   let i = 0;
   for (const row of list(rows, 300)) {
-    const id = store.create({ parent: dbId, title: str(row.title), icon: str(row.icon, 8), order: Date.now() + i++, ...toValues(props, row.values) });
+    const values = toValues(props.filter((p) => p.type !== 'relation'), row.values);
+    const id = store.create({ parent: dbId, title: str(row.title), icon: str(row.icon, 8), order: Date.now() + i++, ...values });
+    made.push({ id, row });
+    links.push(() => {
+      const found = toValues(relations, row.values);
+      for (const p of relations) if (found[`p:${p.id}`]?.length) setRelation(id, p, found[`p:${p.id}`]);
+    });
     if (row.markdown) await setContent(id, safeHtml(row.markdown));
   }
   store.update(dbId, { props });
+  for (const { id, row } of made) {
+    if (!row.parent) continue;
+    const up = store.children(dbId).find((r) => r.id !== id && norm(r.title) === norm(row.parent));
+    if (up) { store.update(id, { up: up.id }); store.update(dbId, { subitems: true }); }
+  }
+  // связи ставим, когда созданы записи всех баз
+  if (later) later.push(...links); else links.forEach((f) => f());
 }
 
 function makeProp(p) {
@@ -190,8 +211,22 @@ function makeProp(p) {
   const options = list(p.options, 30).map((o, i) => option(str(o?.name ?? o, 60), i));
   return { id: uid(), name: str(p.name, 60), type,
     ...(type === 'status' ? { options: options.length ? options : statusOptions() } : type === 'select' || type === 'multi' ? { options } : {}),
-    ...(type === 'relation' ? { want: str(p.target) } : {}),
+    ...(type === 'relation' ? { want: str(p.target), ...(p.back ? { back: str(p.back, 60) } : {}) } : {}),
+    ...(type === 'formula' ? { expr: str(p.expr, 2000) } : {}),
+    ...(type === 'id' && p.prefix ? { prefix: str(p.prefix, 12) } : {}),
     ...(type === 'rollup' ? { spec: { relation: str(p.relation), backlink: str(p.backlink), of: str(p.of), fn: Object.keys(ROLLUPS).includes(p.fn) ? p.fn : 'count' } } : {}) };
+}
+/** «back» у связи превращает её в двустороннюю. */
+function pairAll(dbId) {
+  for (const p of store.page(dbId).props || []) {
+    if (p.type !== 'relation' || !p.back || p.pair) continue;
+    const other = store.page(p.target);
+    // обе стороны уже описаны в узлах — просто сшиваем их
+    const twin = other?.props?.find((x) => x.type === 'relation' && x.id !== p.id && x.target === dbId && !x.pair && norm(x.name) === norm(p.back));
+    if (!twin) { pairRelation(dbId, p.id, p.back); continue; }
+    store.update(dbId, { props: store.page(dbId).props.map((x) => (x.id === p.id ? { ...x, pair: twin.id } : x)) });
+    store.update(p.target, { props: store.page(p.target).props.map((x) => (x.id === twin.id ? { ...x, pair: p.id } : x)) });
+  }
 }
 /** Сводки разрешаются после связей: им нужны чужие id. */
 function resolveRollups(dbId) {
@@ -226,7 +261,7 @@ function makeDatabase(a, parent) {
   const status = props.find((p) => p.type === 'status');
   const asked = list(a.views, 8).filter((v) => VIEWS[v?.type]);
   const views = (asked.length ? asked : [{ type: 'table' }, ...(status ? [{ type: 'board' }] : [])]).map((v) => makeView({ props }, v));
-  return store.create({ title: str(a.title), icon: str(a.icon, 8), type: 'database', parent, props, views, fav: !!a.favorite });
+  return store.create({ title: str(a.title), icon: str(a.icon, 8), type: 'database', parent, props, views, fav: !!a.favorite, ...(a.subitems ? { subitems: true } : {}) });
 }
 
 /** Дерево страниц и баз: сначала создаём всё, потом связи, содержимое и ссылки. */
@@ -243,8 +278,11 @@ async function build(nodes, parent, made = { pages: [], dbs: [] }, depth = 0) {
     const props = store.page(id).props.map(({ want, ...p }) => (p.type === 'relation' ? { ...p, target: made.dbs.find((d) => d.node.title === want)?.id || findPage(want, 'database')?.id || id } : p));
     store.update(id, { props });
   }
+  for (const { id } of made.dbs) pairAll(id);
   for (const { id } of made.dbs) resolveRollups(id);
-  for (const { id, node } of made.dbs) { await addRows(id, node.rows); await addTemplates(id, node.templates); }
+  const later = [];
+  for (const { id, node } of made.dbs) { await addRows(id, node.rows, later); await addTemplates(id, node.templates); }
+  later.forEach((f) => f());
   for (const { id, node } of made.pages) {
     if (node.markdown) await setContent(id, safeHtml(node.markdown));
   }
@@ -326,6 +364,7 @@ export async function perform(a) {
     if (prop.type === 'relation') prop.target = findPage(prop.want, 'database')?.id || db.id;
     delete prop.want;
     store.update(db.id, { props: [...(db.props || []), prop] });
+    pairAll(db.id);
     resolveRollups(db.id);
     return page(db.id);
   }

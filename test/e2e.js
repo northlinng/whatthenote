@@ -102,7 +102,7 @@ try {
   await (await chooser).setFiles([{ name: 'Импорт.md', mimeType: 'text/markdown', buffer: Buffer.from('# Из маркдауна\n\n- [x] готово\n\n<img src=x onerror="window.pwned=1">\n\nуникальноеслово') }, { name: 'Таблица.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,Цена,Дата\nА,10,2026-01-05\nБ,20,2026-02-06') }]);
   await a.waitForSelector('.toast:has-text("Импортировано: 2")');
   assert.equal(await a.evaluate(() => window.pwned), undefined);
-  await a.click('.nav-item:has-text("Таблица") a'); await a.waitForSelector('table.db >> text=Σ 30'); step('импорт md и csv');
+  await a.click('.nav-item:has-text("Таблица") a'); await a.waitForSelector('table.db tfoot >> text=Сумма: 30'); step('импорт md и csv');
   await a.goto(`${base}/#/search`); await a.fill('.field.big', 'уникальноеслово'); await a.waitForSelector('.list-row:has-text("Из маркдауна")'); step('полнотекстовый поиск');
   await a.goto(pageUrl); await a.click('.ProseMirror p >> nth=0'); await a.keyboard.press('End'); await a.keyboard.press('Enter');
   await a.keyboard.type('/карт'); await a.waitForSelector('.slash .menu-item.on:has-text("Картинка")'); chooser = a.waitForEvent('filechooser'); await a.keyboard.press('Enter');

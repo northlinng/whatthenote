@@ -1,6 +1,7 @@
 // «[[Название]]», «[Название]» и «{{база:Название}}» из текста превращаются в живые ссылки и виды баз.
 import { store } from './store.js';
 import { headless } from './editor.js';
+import { ops } from './dbdata.js';
 
 export const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export function findPage(title, type) {
@@ -10,19 +11,27 @@ export function findPage(title, type) {
   return list.find((p) => norm(p.title) === want) || list.find((p) => norm(p.title) === norm(String(title).replace(/\(.*?\)/g, ''))) || null;
 }
 
-const VIEW_NAMES = { table: 'table', board: 'board', list: 'list', gallery: 'gallery', calendar: 'calendar', таблица: 'table', доска: 'board', список: 'list', галерея: 'gallery', карточки: 'gallery', календарь: 'calendar' };
+const VIEW_NAMES = { table: 'table', board: 'board', list: 'list', gallery: 'gallery', calendar: 'calendar', timeline: 'timeline', chart: 'chart', таймлайн: 'timeline', диаграмма: 'chart', таблица: 'table', доска: 'board', список: 'list', галерея: 'gallery', карточки: 'gallery', календарь: 'calendar' };
 export const propByName = (db, name) => (/^(название|name|title)$/i.test(String(name).trim()) ? { id: 'title' } : (db.props || []).find((p) => norm(p.name) === norm(name)));
 
 /** Описание вида по именам свойств → настройки вида по их id. */
-export function viewConfig(db, { type, filters = [], sort, group } = {}) {
+export function viewConfig(db, { type, filters = [], sort, sorts, group, any, by, date, scale, chart } = {}) {
   const out = {};
+  const find = (name) => (name ? propByName(db, name) : null);
   if (VIEW_NAMES[String(type).toLowerCase()]) out.type = VIEW_NAMES[String(type).toLowerCase()];
-  const rules = [].concat(filters || []).map((f) => { const p = f && propByName(db, f.prop); return p && { prop: p.id, op: ['is', 'isnt', 'contains', 'not', 'empty', 'filled'].includes(f.op) ? f.op : 'is', value: String(f.value ?? '') }; }).filter(Boolean);
+  const rules = [].concat(filters || []).map((f) => { const p = f && find(f.prop); return p && { prop: p.id, op: Object.hasOwn(ops, f.op) ? f.op : 'is', value: String(f.value ?? '') }; }).filter(Boolean);
   if (rules.length) out.filters = rules;
-  const s = sort && propByName(db, sort.prop);
-  if (s) out.sort = { prop: s.id, dir: sort.dir === 'desc' || sort.dir === -1 ? -1 : 1 };
-  const g = group && propByName(db, group);
-  if (g) out.group = g.id;
+  if (any) out.any = true;
+  const order = [].concat(sorts || sort || []).map((x) => { const p = x && find(x.prop); return p && { prop: p.id, dir: x.dir === 'desc' || x.dir === -1 ? -1 : 1 }; }).filter(Boolean);
+  if (order.length) out.sorts = order;
+  if (find(group)) out.group = find(group).id;
+  if (find(by)) out.by = find(by).id;
+  if (find(date)) out.date = find(date).id;
+  if (['day', 'week', 'month'].includes(scale)) out.scale = scale;
+  if (chart) {
+    const y = find(chart.y);
+    out.chart = { kind: chart.kind === 'donut' ? 'donut' : 'bar', ...(find(chart.x) ? { x: find(chart.x).id } : {}), ...(y ? { y: y.id, fn: chart.fn === 'avg' ? 'avg' : 'sum' } : { fn: 'count' }) };
+  }
   return out;
 }
 function parseOptions(db, text) {
@@ -32,7 +41,7 @@ function parseOptions(db, text) {
     if (!m) continue;
     const key = m[1].toLowerCase(); const v = m[3];
     if (key === 'вид' || key === 'view') spec.type = v;
-    else if (key === 'сорт' || key === 'sort') spec.sort = { prop: v.replace(/^-/, ''), dir: v.startsWith('-') ? 'desc' : 'asc' };
+    else if (key === 'сорт' || key === 'sort') (spec.sorts ||= []).push({ prop: v.replace(/^-/, ''), dir: v.startsWith('-') ? 'desc' : 'asc' });
     else if (key === 'группа' || key === 'group') spec.group = v;
     else { const at = v.indexOf(':'); if (at > 0) spec.filters.push({ prop: v.slice(0, at).trim(), op: m[2] === '!=' ? 'isnt' : 'is', value: v.slice(at + 1).trim() }); }
   }
