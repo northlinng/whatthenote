@@ -70,12 +70,12 @@ try {
   await a.locator('tfoot .calc').nth(3).click(); await a.click('.menu-item:has-text("Заполнено")'); step('колонки и подсчёты');
 
   // фильтр «или» и две сортировки
-  const addFilter = async (prop, op, value) => { await a.click('.db-bar .btn:has-text("Фильтр")'); const p = a.locator('.popover'); await p.locator('select').nth(0).selectOption({ label: prop }); await p.locator('select').nth(1).selectOption(op); if (value !== undefined) await p.locator('input.field, select.field >> nth=2').first().fill(value); await p.locator('text=Добавить фильтр').click(); await a.waitForTimeout(250); };
+  const addFilter = async (prop, op, value) => { await a.click('.db-bar .btn[title="Фильтр"]'); const p = a.locator('.popover'); await p.locator('select').nth(0).selectOption({ label: prop }); await p.locator('select').nth(1).selectOption(op); if (value !== undefined) await p.locator('input.field, select.field >> nth=2').first().fill(value); await p.locator('text=Добавить фильтр').click(); await a.waitForTimeout(250); };
   await addFilter('Часы', 'gt', '3'); assert.equal(await a.locator('table.db tbody tr').count(), 2);
   await addFilter('Название', 'contains', 'Сверст'); assert.equal(await a.locator('table.db tbody tr').count(), 0);
-  await a.click('.db-bar .btn:has-text("Фильтр")'); await a.click('.popover button:has-text("Любое")'); await a.waitForTimeout(250); assert.equal(await a.locator('table.db tbody tr').count(), 3);
-  for (let i = 0; i < 2; i++) { await a.click('.db-bar .btn:has-text("Фильтр")'); await a.locator('.popover .rule button').first().click(); await a.waitForTimeout(250); }
-  await a.click('.db-bar .btn:has-text("Сортировка")'); await a.locator('.popover select').first().selectOption({ label: 'Часы' }); await a.locator('.popover select').nth(1).selectOption('-1'); await a.click('.popover >> text=Добавить сортировку'); await a.waitForTimeout(250);
+  await a.click('.db-bar .btn[title="Фильтр"]'); await a.click('.popover button:has-text("Любое")'); await a.waitForTimeout(250); assert.equal(await a.locator('table.db tbody tr').count(), 3);
+  for (let i = 0; i < 2; i++) { await a.click('.db-bar .btn[title="Фильтр"]'); await a.locator('.popover .rule button').first().click(); await a.waitForTimeout(250); }
+  await a.click('.db-bar .btn[title="Сортировка"]'); await a.locator('.popover select').first().selectOption({ label: 'Часы' }); await a.locator('.popover select').nth(1).selectOption('-1'); await a.click('.popover >> text=Добавить сортировку'); await a.waitForTimeout(250);
   step('фильтры и сортировки');
 
   // редактор формул
@@ -94,7 +94,7 @@ try {
   await a.mouse.move(bb.x + 15, bb.y + 10); await a.mouse.down(); await a.mouse.move(bb.x + 15 + 72, bb.y + 10, { steps: 5 }); await a.mouse.up(); await a.waitForTimeout(500);
   assert.ok(Math.abs((await bar.boundingBox()).x - bb.x - 72) < 40, 'полоса не переехала'); step('таймлайн');
   await a.click('.tab:has-text("Диаграмма")'); await a.waitForSelector('.bar-row'); await shot(a, 'db-chart');
-  await a.click('.db-bar .btn:has-text("Настроить")'); await a.locator('.popover select').first().selectOption('donut'); await a.waitForSelector('.donut .ring'); await shot(a, 'db-donut'); step('диаграммы');
+  await a.click('.db-bar .btn[title="Настройки вида"]'); await a.click('.menu-item:has-text("Настроить диаграмму")'); await a.locator('.popover select').first().selectOption('donut'); await a.waitForSelector('.donut .ring'); await shot(a, 'db-donut'); step('диаграммы');
   await a.click('.tab:has-text("Доска")'); await a.waitForSelector('.lane'); await shot(a, 'db-board');
   await a.click('.tab:has-text("По проектам")'); await a.waitForSelector('.group-head'); await shot(a, 'db-groups'); step('доска и группы');
 

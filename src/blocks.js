@@ -22,13 +22,13 @@ const setAttrs = (editor, getPos, attrs) => {
 const quiet = (dom, contentDOM) => ({ ignoreMutation: (m) => !contentDOM || !contentDOM.contains(m.target), stopEvent: (e) => !!e.target.closest?.('[data-ui]') });
 const tool = (label, fn, title) => h('button', { type: 'button', title, onmousedown: (e) => e.preventDefault(), onclick: (e) => { e.preventDefault(); fn(e.currentTarget); } }, label);
 
-export const BG = [['', 'Без фона'], ['gray', 'Серый'], ['red', 'Красный'], ['yellow', 'Жёлтый'], ['green', 'Зелёный'], ['blue', 'Синий'], ['purple', 'Фиолетовый']];
+export const BG = [['', 'Без фона'], ['gray', 'Серый'], ['brown', 'Коричневый'], ['orange', 'Оранжевый'], ['yellow', 'Жёлтый'], ['green', 'Зелёный'], ['blue', 'Синий'], ['purple', 'Фиолетовый'], ['pink', 'Розовый'], ['red', 'Красный']];
 
 /** Цвет блока, ссылка на блок, уровень тоггл-заголовка. */
 export const BlockAttrs = Extension.create({
   name: 'blockAttrs',
   addGlobalAttributes: () => [
-    { types: ['paragraph', 'heading', 'blockquote', 'callout', 'bulletList', 'orderedList', 'taskList', 'details', 'codeBlock', 'table', 'columns'], attributes: { tc: data('tc'), bg: data('bg'), bid: data('bid') } },
+    { types: ['paragraph', 'heading', 'blockquote', 'callout', 'bulletList', 'orderedList', 'taskList', 'details', 'codeBlock', 'table', 'tableCell', 'tableHeader', 'columns'], attributes: { tc: data('tc'), bg: data('bg'), bid: data('bid') } },
     { types: ['detailsSummary'], attributes: { level: data('level') } },
   ],
 });

@@ -100,7 +100,7 @@ try {
 
   await a.locator('.tree .nav-item a', { hasText: /^.{0,3}Проекты$/ }).click(); await a.waitForSelector('table.db .progress >> text=50%'); step('сводка: прогресс проекта');
   await shot(a, 'fix-rollup');
-  await a.click('.db-bar button[title="Шаблоны"]'); await a.click('.menu-item:has-text("Новый проект")'); await a.waitForSelector('.ProseMirror h2:has-text("Зачем")'); step('шаблон записи');
+  await a.click('.db-bar .btn[title="Настройки вида"]'); await a.click('.menu-item:has-text("Шаблон «Новый проект»")'); await a.waitForSelector('.ProseMirror h2:has-text("Зачем")'); step('шаблон записи');
 
   await a.goto(`${base}/#/ai`); await a.waitForSelector('.chat-item'); await a.click('.chats > .btn'); await a.waitForSelector('.ai-empty'); step('несколько чатов');
 

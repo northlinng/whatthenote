@@ -57,6 +57,8 @@ const P = {
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.800c.600.500 1 1.300 1 2.200h5c0-.9.4-1.700 1-2.200A6 6 0 0 0 12 3z"/>',
   clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  sort: '<path d="M8 5v14M4.500 8.5 8 5l3.500 3.500M16 19V5m-3.500 10.500L16 19l3.500-3.500"/>',
+  sliders: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   sidebar: '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><path d="M9.500 4.500v15"/>',
   cut: '<circle cx="6" cy="6.500" r="2.500"/><circle cx="6" cy="17.500" r="2.500"/><path d="M8 8l12 10M8 16 20 6"/>',
   paste: '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.500"/>',

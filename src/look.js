@@ -47,3 +47,6 @@ export function setZoom(z) {
 export const wallLayer = () => h('div.wall');
 export const logo = () => h('div.logo', {}, h('img.light', { src: '/icons/logo-light.png', alt: 'masterplan' }), h('img.dark', { src: '/icons/logo-dark.png', alt: 'masterplan' }));
 export const avatar = (user, cls = '') => h(`span.avatar${cls}`, {}, user.avatar ? h('img', { src: user.avatar, alt: '' }) : (user.name || '?')[0].toUpperCase());
+
+export const GRADIENTS = ['linear-gradient(120deg,#2b2b2e,#6b6b70)', 'linear-gradient(120deg,#fdf6e6,#cfc6b1)', 'linear-gradient(120deg,#d7d9de,#8d919b)', 'linear-gradient(120deg,#0b0b0b,#2e2e31)', 'linear-gradient(120deg,#14182b,#3a3f66)', 'linear-gradient(120deg,#e8e1d3,#f7f3ea)'];
+export const COVER_NAMES = ['graphite', 'paper', 'mist', 'coal', 'night', 'linen'];

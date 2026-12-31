@@ -153,7 +153,12 @@ export const store = {
   },
 
   // ---- страницы ----
-  emit(remote) { this.listeners.forEach((f) => f(remote)); },
+  // пачка правок — одна перерисовка: иначе на телефоне всё перестраивается по разу на каждое поле
+  emit(remote) {
+    if (this.pending !== undefined) { this.pending &&= remote; return; }
+    this.pending = !!remote;
+    queueMicrotask(() => { const r = this.pending; this.pending = undefined; this.listeners.forEach((f) => f(r)); });
+  },
   on(f) { this.listeners.add(f); return () => this.listeners.delete(f); },
   page(id) { const m = this.pages.get(id); return m ? { id, ...m.toJSON() } : null; },
   all() { return [...this.pages.keys()].map((id) => this.page(id)); },

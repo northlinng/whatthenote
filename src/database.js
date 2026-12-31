@@ -242,26 +242,30 @@ export function renderDatabase(host, dbId, embed) {
           ['⧉', 'Дублировать', () => { st.view = views.length; store.update(dbId, { views: [...views, { ...v, id: uid(), name: `${v.name} 2` }] }); }], views.length > 1 ? ['🗑', 'Удалить вид', () => { st.view = 0; store.update(dbId, { views: views.filter((x) => x.id !== v.id) }); }] : null]);
       } }, v.name)), editable ? h('button.tab', { onclick: addView }, '＋') : null];
     const templates = db.templates || [];
-    const templateMenu = (e) => menu(e.currentTarget, ['Создать по шаблону', ...templates.map((t) => [t.icon || '📄', t.name, async () => open(await fromTemplate(dbId, t))]), '-',
-      ...templates.map((t) => ['🗑', `Удалить «${t.name}»`, () => store.update(dbId, { templates: templates.filter((x) => x.id !== t.id) })])]);
-    const pickProp = (e, title, list, current, apply, none) => menu(e.currentTarget, [title, ...(none ? [['✕', none, () => apply(null)]] : []), ...list.map((p) => [TYPES[p.type]?.[0] || 'Aa', `${p.name}${p.id === current ? ' ✓' : ''}`, () => apply(p.id)])]);
-    const chip = (label, on, onclick) => h('button.btn', { class: on ? 'active' : '', onclick }, label);
+    const pickProp = (anchor, title, list, current, apply, none) => menu(anchor, [title, ...(none ? [['✕', none, () => apply(null)]] : []), ...list.map((p) => [TYPES[p.type]?.[0] || 'Aa', `${p.name}${p.id === current ? ' ✓' : ''}`, () => apply(p.id)])]);
+    const tool = (ic, label, on, onclick) => h('button.btn.tool', { class: on ? 'active' : '', title: label, 'aria-label': label, onclick }, icon(ic), on && typeof on === 'number' ? h('small', {}, on) : null);
     const grouped = ['table', 'list', 'gallery'].includes(view.type);
+    const settings = (e) => {
+      const at = e.currentTarget;
+      menu(at, ['Настройки вида',
+        grouped ? ['▤', groupProp ? `Группы: ${groupProp.name}` : 'Группировать', () => pickProp(at, 'Группировать по', props.filter((p) => !['files', 'formula', 'rollup'].includes(p.type)), view.by, (by) => saveView({ by }), 'Без групп')] : null,
+        view.type === 'board' ? ['▥', 'Колонки доски', () => pickProp(at, 'Колонки доски', props.filter((p) => ['select', 'status'].includes(p.type)), view.group, (group) => saveView({ group }))] : null,
+        ['timeline', 'calendar'].includes(view.type) && dates.length > 1 ? ['📅', `Дата: ${dp.name}`, () => pickProp(at, 'По какой дате', dates, dp.id, (date) => saveView({ date }))] : null,
+        view.type === 'timeline' ? ['◷', `Масштаб: ${SCALES[view.scale || 'day'][0]}`, () => menu(at, ['Масштаб', ...Object.entries(SCALES).map(([k, [l]]) => ['◷', l, () => saveView({ scale: k })])])] : null,
+        view.type === 'chart' ? ['◔', 'Настроить диаграмму', () => chartPanel(at, props, view, saveView)] : null,
+        ['table', 'board', 'list', 'gallery'].includes(view.type) ? ['👁', 'Свойства', () => propsPanel(at)] : null,
+        !embed && editable ? ['↳', db.subitems ? 'Подзадачи ✓' : 'Подзадачи', () => store.update(dbId, { subitems: !db.subitems })] : null,
+        ...(editable && templates.length ? ['-', ...templates.map((t) => [t.icon || '📄', `Шаблон «${t.name}»`, async () => open(await fromTemplate(dbId, t))]), ['🗑', 'Удалить шаблон…', () => menu(at, ['Удалить шаблон', ...templates.map((t) => ['🗑', t.name, () => store.update(dbId, { templates: templates.filter((x) => x.id !== t.id) })])])]] : []),
+      ]);
+    };
     const tools = [
-      chip(view.filters?.length ? `Фильтр: ${view.filters.length}` : 'Фильтр', view.filters?.length, (e) => filterPanel(e.currentTarget, [titleProp, ...props], view, saveView)),
-      chip(sortsOf(view).length ? `Сортировка: ${sortsOf(view).length}` : 'Сортировка', sortsOf(view).length, (e) => sortPanel(e.currentTarget, [titleProp, ...props], view, saveView)),
-      grouped ? chip(groupProp ? `Группы: ${groupProp.name}` : 'Группы', groupProp, (e) => pickProp(e, 'Группировать по', props.filter((p) => !['files', 'formula', 'rollup'].includes(p.type)), view.by, (by) => saveView({ by }), 'Без групп')) : null,
-      view.type === 'board' ? chip('Группы', false, (e) => pickProp(e, 'Колонки доски', props.filter((p) => ['select', 'status'].includes(p.type)), view.group, (group) => saveView({ group }))) : null,
-      ['timeline', 'calendar'].includes(view.type) && dates.length > 1 ? chip(dp.name, false, (e) => pickProp(e, 'По какой дате', dates, dp.id, (date) => saveView({ date }))) : null,
-      view.type === 'timeline' ? chip(SCALES[view.scale || 'day'][0], false, (e) => menu(e.currentTarget, ['Масштаб', ...Object.entries(SCALES).map(([k, [l]]) => ['◷', l, () => saveView({ scale: k })])])) : null,
-      view.type === 'chart' ? chip('Настроить', false, (e) => chartPanel(e.currentTarget, props, view, saveView)) : null,
-      !['board', 'calendar', 'chart', 'timeline'].includes(view.type) || view.type === 'board' ? chip('Свойства', view.hidden?.length, (e) => propsPanel(e.currentTarget)) : null,
-      !embed && editable ? chip(db.subitems ? 'Подзадачи ✓' : 'Подзадачи', db.subitems, () => store.update(dbId, { subitems: !db.subitems })) : null,
+      tool('filter', 'Фильтр', view.filters?.length || false, (e) => filterPanel(e.currentTarget, [titleProp, ...props], view, saveView)),
+      tool('sort', 'Сортировка', sortsOf(view).length || false, (e) => sortPanel(e.currentTarget, [titleProp, ...props], view, saveView)),
       embed ? null : st.searching || st.search
         ? h('input.field.small', { placeholder: 'Поиск…', value: st.search, oninput: (e) => { st.search = e.target.value; clearTimeout(st.t); st.t = setTimeout(() => { draw(); const s = host.querySelector('.db-bar input'); s?.focus(); s?.setSelectionRange(99, 99); }, 250); } })
-        : h('button.btn', { title: 'Поиск', onclick: () => { st.searching = true; draw(); host.querySelector('.db-bar input')?.focus(); } }, icon('search')),
-      editable ? h('button.btn.primary', { onclick: () => open(newRow()) }, 'Создать') : null,
-      editable && templates.length ? h('button.btn', { title: 'Шаблоны', onclick: templateMenu }, icon('template'), icon('down')) : null,
+        : tool('search', 'Поиск', false, () => { st.searching = true; draw(); host.querySelector('.db-bar input')?.focus(); }),
+      tool('sliders', 'Настройки вида', false, settings),
+      editable ? h('button.btn.primary.new', { onclick: () => open(newRow()) }, icon('plus'), h('span', {}, 'Создать')) : null,
     ];
     const scrollers = [...host.querySelectorAll('.table-scroll,.board,.tabs,.tools')].map((x) => x.scrollLeft);
     host.replaceChildren(h('div.db-bar', {}, h('div.tabs', {}, tabs), h('div.row.tools', {}, tools)), body);

@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { mdToHtml, dropTitle } from '../src/richmd.js';
+const h = mdToHtml('## Учёба {bg:green}\n:::columns\n:::callout 🎯 blue\n- раз\n- [ ] два\n:::\n+++\n:::toggle Ещё {red}\nтекст {red|важно} и ==маркер== `{red|код}`\n:::\n:::\n{cols: -, brown}\n| а | б |\n|---|---|\n| 1 | 2 |\n\n> [!💡 yellow] совет\n[[Один]]\n[[Два]]');
+for (const s of ['<h2 data-bg="green">Учёба</h2>', 'data-columns', 'data-icon="🎯" data-bg="blue"', 'data-type="taskItem"', 'data-type="details" data-bg="red"', 'style="color: #d9554f">важно', '<mark', '<code>{red|код}</code>', '<th data-bg="brown">б', '<td data-bg="brown">2', 'data-bg="yellow"', '<p>[[Один]]</p>', '<p>[[Два]]</p>']) assert.ok(h.includes(s), `нет ${s}\n${h}`);
+assert.ok(!h.includes('<th data-bg="brown">а'));
+assert.ok(!mdToHtml('=={green|да}==').includes('=='), 'маркер вокруг цвета');
+assert.equal(dropTitle('# Учёба\n\nтекст', 'учёба'), 'текст');
+assert.equal(dropTitle('## Другое\nтекст', 'Учёба'), '## Другое\nтекст');
+assert.ok(!mdToHtml(':::callout <img> x\n"><script>\n:::').includes('data-icon="<'));
+console.log('РАЗМЕТКА ЗЕЛЁНАЯ');

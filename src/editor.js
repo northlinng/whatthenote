@@ -3,11 +3,12 @@ import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
+import { TableMap } from '@tiptap/pm/tables';
 import Highlight from '@tiptap/extension-highlight';
 import { TextStyle, Color } from '@tiptap/extension-text-style';
 import { Details, DetailsSummary, DetailsContent } from '@tiptap/extension-details';
 import { Placeholder } from '@tiptap/extensions';
-import { marked } from 'marked';
+import { mdToHtml, MARKUP, DESIGN } from './richmd.js';
 import { h, menu, ask, pickFile, toast, closePopovers, uid, form } from './ui.js';
 import { store } from './store.js';
 import { icon } from './icons.js';
@@ -44,25 +45,7 @@ async function insertFiles(editor, files, pos) {
   }
 }
 
-// «:::columns … +++ … :::» → колонки
-export const mdToHtml = (md) => {
-  const parts = [];
-  const rest = String(md).replace(/^:::\s*columns\s*\n([\s\S]*?)^:::\s*$/gm, (_, body) => {
-    const cols = body.split(/^\+\+\+\s*$/m).slice(0, 4);
-    if (cols.length < 2) return body;
-    parts.push(`<div data-columns>${cols.map((c) => `<div data-column>${plainMd(c)}</div>`).join('')}</div>`);
-    return `\n<!--cols${parts.length - 1}-->\n`;
-  });
-  return plainMd(rest).replace(/<!--cols(\d+)-->/g, (_, i) => parts[i] || '');
-};
-const plainMd = (md) => marked.parse(
-  // «[ ] дело» без дефиса — тоже чекбокс
-  String(md).replace(/^(\s*)\[( |x|X)?\]\s+/gm, (_, s, x) => `${s}- [${x || ' '}] `), { gfm: true })
-  // > [!💡] текст → выноска
-  .replace(/<blockquote>\s*<p>\[!([^\]]{0,8})\]\s*([\s\S]*?)<\/blockquote>/g, (_, icon, rest) => `<div data-callout data-icon="${/[<>"&]/.test(icon) || !icon ? '💡' : icon}"><p>${rest}</div>`)
-  // GFM-чекбоксы → taskList
-  .replace(/<ul>\s*(?=<li><input[^>]*type="checkbox")/g, '<ul data-type="taskList">')
-  .replace(/<li><input([^>]*)type="checkbox"[^>]*>\s*([\s\S]*?)<\/li>/g, (_, a, text) => `<li data-type="taskItem" data-checked="${a.includes('checked')}"><p>${text}</p></li>`);
+export { mdToHtml };
 
 async function runAI(editor, instruction) {
   const { from, to } = editor.state.selection;
@@ -78,7 +61,7 @@ async function runAI(editor, instruction) {
   box.append(actions);
   try {
     text = await aiStream({
-      system: 'Ты помощник в редакторе приложения masterplan. Твой ответ вставят прямо в страницу, поэтому отвечай только готовым текстом в Markdown, без вступлений. Доступны: заголовки, списки, чек-листы «- [ ]», таблицы, цитаты, код, ссылки.',
+      system: `Ты помощник в редакторе приложения masterplan. Твой ответ вставят прямо в страницу, поэтому отвечай только готовым содержимым, без вступлений. При переводе и исправлении ошибок сохраняй исходное оформление и ничего не добавляй.\n\n${MARKUP}\n\n${DESIGN}`,
       messages: [{ role: 'user', content: `${instruction}\n\n---\n${context}` }],
       signal: abort.signal, onText: (t) => { out.textContent = t; },
     });
@@ -201,7 +184,21 @@ function tableMenu(editor, anchor, pos, axis) {
   const t = () => editor.chain().focus();
   const row = [['＋', 'Строка сверху', () => t().addRowBefore().run()], ['＋', 'Строка снизу', () => t().addRowAfter().run()], ['🗑', 'Удалить строку', () => t().deleteRow().run()]];
   const col = [['＋', 'Столбец слева', () => t().addColumnBefore().run()], ['＋', 'Столбец справа', () => t().addColumnAfter().run()], ['🗑', 'Удалить столбец', () => t().deleteColumn().run()]];
-  menu(anchor, [...(axis === 'row' ? row : col), '-', ['▤', 'Шапка сверху вкл/выкл', () => t().toggleHeaderRow().run()], ['▥', 'Шапка слева вкл/выкл', () => t().toggleHeaderColumn().run()]]);
+  const tint = (whole) => () => menu(anchor, [whole ? (axis === 'row' ? 'Цвет строки' : 'Цвет столбца') : 'Цвет ячейки', ...BG.map(([v, l]) => [h(`span.swatch.sw-${v || 'none'}`), l, () => paintCells(editor, pos, whole ? axis : null, v)])]);
+  menu(anchor, [...(axis === 'row' ? row : col), '-', ['🎨', axis === 'row' ? 'Цвет строки' : 'Цвет столбца', tint(true)], ['🎨', 'Цвет ячейки', tint(false)], '-', ['▤', 'Шапка сверху вкл/выкл', () => t().toggleHeaderRow().run()], ['▥', 'Шапка слева вкл/выкл', () => t().toggleHeaderColumn().run()]]);
+}
+/** axis: 'row' | 'col' | null (одна ячейка) */
+function paintCells(editor, pos, axis, bg) {
+  const $pos = editor.state.doc.resolve(pos);
+  let d = $pos.depth;
+  while (d > 0 && !['tableCell', 'tableHeader'].includes($pos.node(d).type.name)) d--;
+  if (!d) return;
+  const table = $pos.node(d - 2); const start = $pos.start(d - 2); const cell = $pos.before(d) - start;
+  const map = TableMap.get(table); const at = map.findCell(cell);
+  const cells = !axis ? [cell] : [...new Set(map.cellsInRect(axis === 'row' ? { left: 0, right: map.width, top: at.top, bottom: at.bottom } : { left: at.left, right: at.right, top: 0, bottom: map.height }))];
+  const tr = editor.state.tr;
+  for (const c of cells) tr.setNodeMarkup(start + c, null, { ...table.nodeAt(c).attrs, bg });
+  editor.view.dispatch(tr);
 }
 
 function blockMenu(editor, anchor, from, pageId, extra = []) {

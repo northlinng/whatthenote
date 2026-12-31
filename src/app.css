@@ -495,3 +495,34 @@ html.ios-app,html.ios-app body,html.ios-app #app,html.ios-app .shell{height:100v
 .db td.title-cell,.db th:first-child{min-width:250px}.db .title-cell .open{float:none;display:inline-block;vertical-align:middle;margin-left:8px}.db .title-cell>span{vertical-align:middle}
 .list-row>.with-ic{min-width:0}.list-props{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 12px;min-width:0;font-size:13px;color:var(--muted)}
 @media(max-width:760px){.list-row{flex-direction:column;align-items:flex-start;gap:6px}.list-props{justify-content:flex-start;padding-left:26px}.db td.title-cell,.db th:first-child{min-width:200px}}
+
+/* панель базы: виды слева, значки справа — без переносов и обрубков */
+.db-bar .tabs{flex:1;min-width:0;scrollbar-width:none}.db-bar .tools{flex-wrap:nowrap;gap:2px}
+.db-bar .btn.tool{background:transparent;padding:8px;min-width:36px;height:36px;gap:3px;color:var(--muted)}.db-bar .btn.tool:hover{background:var(--hover)}.db-bar .btn.tool.active{color:var(--text);background:var(--hover);box-shadow:none}
+.db-bar .btn.tool .ic{width:17px;height:17px}.db-bar .btn.tool small{font-size:11px;font-weight:700}.db-bar .btn.new{margin-left:6px}
+@media(max-width:760px){.db-bar{flex-direction:column;align-items:stretch;flex-wrap:nowrap}.db-bar .tabs{flex:none;margin:0 -18px;padding:2px 18px}.db-bar>.row.tools{justify-content:flex-end;margin:0;padding:0;overflow:visible}.db-bar .field.small{flex:1;min-width:0;max-width:none;margin-right:auto}.db-bar .btn.tool{min-width:42px;height:40px}}
+
+/* цвета блоков: полный набор */
+[data-bg=brown],.sw-brown{background:#b9825a33!important}[data-bg=orange],.sw-orange{background:#f08a3833!important}[data-bg=pink],.sw-pink{background:#e0619f30!important}
+[data-tc=brown],.tc-brown{color:#a9785b}[data-tc=orange],.tc-orange{color:#d9822b}[data-tc=pink],.tc-pink{color:#cc5f98}
+.ProseMirror td[data-bg],.ProseMirror th[data-bg]{border-radius:0;padding:6px 8px!important}
+.ProseMirror h1[data-bg],.ProseMirror h2[data-bg],.ProseMirror h3[data-bg]{border-radius:12px;padding:5px 14px!important}
+.ProseMirror div[data-callout][data-bg]{padding:12px 14px!important;border-radius:16px}
+.ProseMirror [data-type=details][data-bg]{border-radius:14px;padding:6px 10px!important}
+
+/* ссылки на страницы и разделители */
+.ProseMirror a.page-link{width:fit-content;max-width:100%;padding:3px 6px;margin:1px 0;font-weight:600;text-decoration:underline!important;text-decoration-color:var(--line)!important;text-underline-offset:4px}
+.ProseMirror hr{margin:22px 0}
+
+/* плавность на телефоне: размытие и перерисовка фона — главные пожиратели кадров */
+.wall{transform:translateZ(0);backface-visibility:hidden}
+main{overscroll-behavior:contain}
+@media(pointer:coarse){
+.popover:not(.sheet){background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}
+.modal-bg{-webkit-backdrop-filter:none;backdrop-filter:none}
+:root[data-wall=custom] .sidebar{background:var(--paper);-webkit-backdrop-filter:none;backdrop-filter:none}
+button,a,.nav-item,.list-row,.card{touch-action:manipulation}
+}
+/* телефон: колонки друг под другом без «линейки», таблицы не рвут слова, а листаются */
+@media(max-width:760px){.ProseMirror div[data-columns]:hover>div[data-column]+div[data-column]{box-shadow:none}
+.ProseMirror .tableWrapper table{table-layout:auto;width:max-content!important;min-width:100%!important}.ProseMirror .tableWrapper td,.ProseMirror .tableWrapper th{min-width:108px;max-width:240px}.ProseMirror .tableWrapper td p,.ProseMirror .tableWrapper th p{overflow-wrap:normal;word-break:normal}}

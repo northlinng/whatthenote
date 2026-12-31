@@ -8,7 +8,8 @@ import { uid } from './ui.js';
 import { app, refreshMe } from './state.js';
 import { findPage, linkify, linkifyAll, norm, viewConfig } from './links.js';
 import { duplicate } from './pageops.js';
-import { setPrefs, WALLS } from './look.js';
+import { setPrefs, WALLS, GRADIENTS, COVER_NAMES } from './look.js';
+import { MARKUP, DESIGN, dropTitle } from './richmd.js';
 
 export const APP_GUIDE = `Ты встроенный ассистент приложения masterplan (self-hosted аналог Notion, PWA, работает офлайн). Ты умеешь всё, что умеет пользователь.
 
@@ -47,20 +48,24 @@ const ACTIONS = `КАК ДЕЙСТВОВАТЬ. Чтобы что-то сдел�
   В узле-странице можно "subpages":"cards|list|off" — как показывать подстраницы под текстом (cards — карточки-галерея). То же поле есть у edit_page.
 Типы свойств: text, number, select, multi, status, date, check, url, email, phone, files, relation, rollup, formula, id, created, updated.
 
-РАЗМЕТКА markdown внутри JSON: заголовки, списки, чек-листы «- [ ] », таблицы, цитаты, код, ссылки, выноска «> [!💡] текст», разделитель «---».
-- Ссылка на страницу или базу воркспейса: [[Точное название]]. Только двойные скобки, только существующие или создаваемые тобой названия.
+СТРАНИЦЕ и БАЗЕ можно задать оформление: "icon" (обязательно), "cover":"graphite|paper|mist|coal|night|linen", "font":"sans|serif|mono", "wide":true (для дашбордов и главных), "small":true. Эти поля есть и у edit_page.
+Всё поле markdown пиши по правилам разметки ниже (внутри JSON переносы строк — \\n).
+
+${MARKUP}
 - Живой виджет базы на странице: отдельной строкой {{база:Точное название}}. Свой вид с фильтром (linked view): {{база:Задачи | вид=доска; фильтр=Статус:В работе; фильтр=Приоритет!=Низкий; сорт=-Срок}}. Используй это для дашбордов («в фокусе», «горящее») вместо переписывания задач текстом.
-- Колонки: строка «:::columns», содержимое первой колонки, строка «+++», содержимое второй (всего 2–4), строка «:::».
-- Одинарные квадратные скобки для плейсхолдеров не пиши — пиши обычный текст курсивом.
+- Одинарные квадратные скобки для плейсхолдеров не пиши.
+
+${DESIGN}
 
 ПРАВИЛА:
 1. Просят создать, записать, изменить, запланировать — делай блоком wtn, а не инструкцией для ручной работы.
-2. Выполняй запрос ПОЛНОСТЬЮ: каждый названный раздел, подстраницу, поле, категорию и пример. Ничего не пропускай, не пиши «и так далее», не оставляй пустых страниц. Перед ответом сверься с запросом по пунктам.
+2. Короткая просьба — не повод делать бедно: сам придумай структуру, разделы, оформление и наполнение, как лучший дизайнер воркспейсов. Выполняй запрос ПОЛНОСТЬЮ: каждый названный раздел, подстраницу, поле, категорию и пример. Ничего не пропускай, не пиши «и так далее», не оставляй пустых страниц. Перед ответом сверься с запросом по пунктам.
 3. Не создавай дублей: каждая страница один раз. Если такая уже есть в списке ниже — дополняй её.
 4. Всё, что отслеживается (задачи, трекеры, вишлисты), — базы, а не markdown-таблицы.
 5. Не говори, что уже сделал: пока кнопка не нажата, ничего не сделано.
 6. Бери только id из списка ниже.
-7. Перед блоком — 1–3 предложения по делу, без пересказа структуры.`;
+7. Перед блоком — 1–3 предложения по делу, без пересказа структуры.
+8. «Напиши/расскажи» на тему, достойную заметки, — это страница (create_page) с полным оформлением, а не длинное сообщение в чате.`;
 
 export function systemPrompt(extra = '') {
   const all = store.all().filter((p) => store.alive(p));
@@ -194,7 +199,7 @@ async function addRows(dbId, rows, later) {
       const found = toValues(relations, row.values);
       for (const p of relations) if (found[`p:${p.id}`]?.length) setRelation(id, p, found[`p:${p.id}`]);
     });
-    if (row.markdown) await setContent(id, safeHtml(row.markdown));
+    if (row.markdown) await setContent(id, safeHtml(dropTitle(row.markdown, row.title)));
   }
   store.update(dbId, { props });
   for (const { id, row } of made) {
@@ -261,15 +266,21 @@ function makeDatabase(a, parent) {
   const status = props.find((p) => p.type === 'status');
   const asked = list(a.views, 8).filter((v) => VIEWS[v?.type]);
   const views = (asked.length ? asked : [{ type: 'table' }, ...(status ? [{ type: 'board' }] : [])]).map((v) => makeView({ props }, v));
-  return store.create({ title: str(a.title), icon: str(a.icon, 8), type: 'database', parent, props, views, fav: !!a.favorite, ...(a.subitems ? { subitems: true } : {}) });
+  return store.create({ title: str(a.title), icon: str(a.icon, 8), type: 'database', parent, props, views, fav: !!a.favorite, ...look(a), ...(a.subitems ? { subitems: true } : {}) });
 }
+
+const look = (n) => ({
+  ...(COVER_NAMES.includes(n.cover) ? { cover: GRADIENTS[COVER_NAMES.indexOf(n.cover)] } : {}),
+  ...(['sans', 'serif', 'mono'].includes(n.font) ? { font: n.font } : {}),
+  ...(n.wide !== undefined ? { wide: !!n.wide } : {}), ...(n.small !== undefined ? { small: !!n.small } : {}),
+});
 
 /** Дерево страниц и баз: сначала создаём всё, потом связи, содержимое и ссылки. */
 async function build(nodes, parent, made = { pages: [], dbs: [] }, depth = 0) {
   for (const n of list(nodes)) {
     if (made.pages.length + made.dbs.length >= 300 || depth > 5) break;
     if (n.type === 'database') { made.dbs.push({ id: makeDatabase(n, parent), node: n }); continue; }
-    const id = store.create({ title: str(n.title), icon: str(n.icon, 8), parent, fav: !!n.favorite, order: Date.now() + made.pages.length, ...(['cards', 'list', 'off'].includes(n.subpages) ? { sub: n.subpages } : {}) });
+    const id = store.create({ title: str(n.title), icon: str(n.icon, 8), parent, fav: !!n.favorite, order: Date.now() + made.pages.length, ...look(n), ...(['cards', 'list', 'off'].includes(n.subpages) ? { sub: n.subpages } : {}) });
     made.pages.push({ id, node: n });
     await build(n.children, id, made, depth + 1);
   }
@@ -284,7 +295,7 @@ async function build(nodes, parent, made = { pages: [], dbs: [] }, depth = 0) {
   for (const { id, node } of made.dbs) { await addRows(id, node.rows, later); await addTemplates(id, node.templates); }
   later.forEach((f) => f());
   for (const { id, node } of made.pages) {
-    if (node.markdown) await setContent(id, safeHtml(node.markdown));
+    if (node.markdown) await setContent(id, safeHtml(dropTitle(node.markdown, node.title)));
   }
   await linkifyAll(made.pages.map((p) => p.id));
   return made;
@@ -327,7 +338,7 @@ export async function perform(a) {
     if (a.do === 'rewrite_page') {
       const backup = await duplicate(p.id);
       store.update(backup, { title: `${p.title} (до правки ИИ)`, trashed: Date.now() });
-      await setContent(p.id, safeHtml(a.markdown));
+      await setContent(p.id, safeHtml(dropTitle(a.markdown, p.title)));
     } else {
       const tmp = headless(await store.doc(`p:${p.id}`));
       try { tmp.commands.insertContentAt(tmp.state.doc.content.size, safeHtml(a.markdown)); } finally { tmp.destroy(); }
@@ -344,7 +355,7 @@ export async function perform(a) {
       parent = a.parent ? need(a.parent).id : null;
       for (let x = parent && store.page(parent), i = 0; x && i < 50; x = x.parent && store.page(x.parent), i++) if (x.id === p.id) throw new Error('Страницу нельзя положить внутрь самой себя');
     }
-    store.update(p.id, { ...(a.title ? { title: str(a.title) } : {}), ...(a.icon !== undefined ? { icon: str(a.icon, 8) } : {}), ...(a.favorite !== undefined ? { fav: !!a.favorite } : {}), ...(['cards', 'list', 'off'].includes(a.subpages) ? { sub: a.subpages } : {}), ...(parent !== undefined ? { parent } : {}) });
+    store.update(p.id, { ...(a.title ? { title: str(a.title) } : {}), ...(a.icon !== undefined ? { icon: str(a.icon, 8) } : {}), ...(a.favorite !== undefined ? { fav: !!a.favorite } : {}), ...(['cards', 'list', 'off'].includes(a.subpages) ? { sub: a.subpages } : {}), ...look(a), ...(parent !== undefined ? { parent } : {}) });
     return page(p.id);
   }
   if (a.do === 'add_rows') { const db = need(a.database, 'database'); await addRows(db.id, a.rows); return page(db.id); }

@@ -4,6 +4,7 @@ import { api, store } from './store.js';
 import { mountEditor } from './editor.js';
 import { tree, reveal, initTreeDrag } from './sidetree.js';
 import { subpages } from './subpages.js';
+import { GRADIENTS } from './look.js';
 import { renderDatabase, initDatabase, display, editValue, coverStyle, TYPES } from './database.js';
 import { calendarView, fmtDate } from './calendar.js';
 import { app, local, go, name, guard, canEdit, refreshMe, events } from './state.js';
@@ -224,8 +225,6 @@ function search() {
   main.append(h('div.page.search-page', {}, box.el));
   box.input.focus();
 }
-
-const GRADIENTS = ['linear-gradient(120deg,#2b2b2e,#6b6b70)', 'linear-gradient(120deg,#fdf6e6,#cfc6b1)', 'linear-gradient(120deg,#d7d9de,#8d919b)', 'linear-gradient(120deg,#0b0b0b,#2e2e31)', 'linear-gradient(120deg,#14182b,#3a3f66)', 'linear-gradient(120deg,#e8e1d3,#f7f3ea)'];
 
 async function pageView(id, my) {
   let page = store.page(id);

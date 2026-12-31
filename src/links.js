@@ -64,6 +64,13 @@ export async function linkify(pageId) {
         const db = m && findPage(m[1], 'database');
         if (db && parent.canReplaceWith(0, parent.childCount, schema.nodes.dbView)) { edits.push([pos, pos + node.nodeSize, schema.nodes.dbView.create({ id: db.id, view: parseOptions(db, m[2]) })]); return false; }
       }
+      // строка из одной ссылки — блок-ссылка, как в Notion
+      if (node.type.name === 'paragraph') {
+        const m = /^\s*(?:\p{Extended_Pictographic}\uFE0F?\s*)?\[\[([^[\]]+)\]\]\s*$/u.exec(node.textContent);
+        const p = m && findPage(m[1]);
+        const index = p && doc.resolve(pos).index();
+        if (p && p.id !== pageId && parent.canReplaceWith(index, index + 1, schema.nodes.pageLink)) { edits.push([pos, pos + node.nodeSize, schema.nodes.pageLink.create({ id: p.id })]); return false; }
+      }
       if (node.type.name === 'codeBlock') return false;
       if (!node.isText || node.marks.some((m) => m.type.name === 'code')) return true;
       const mention = (p, from, to) => edits.push([from, to, schema.nodes.mention.create({ kind: 'page', ref: p.id, label: p.title })]);
