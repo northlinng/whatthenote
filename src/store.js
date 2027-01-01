@@ -37,6 +37,7 @@ export const store = {
     this.root = await this.doc('ws');
     this.pages = this.root.getMap('pages');
     this.pages.observeDeep((events, tx) => this.emit(tx.origin === 'remote'));
+    this.root.getMap('templates').observe((e, tx) => this.emit(tx.origin === 'remote'));
     addEventListener('online', this.kick);
     addEventListener('offline', this.kick);
     this.timer = setInterval(this.kick, 30000);

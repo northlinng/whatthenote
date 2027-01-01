@@ -1,7 +1,8 @@
 // Поиск: и отдельный экран, и палитра по ⌘K.
 import { store } from './store.js';
-import { h, dismiss, closePopovers } from './ui.js';
+import { h, dismiss, closePopovers, menu } from './ui.js';
 import { icon, pIcon } from './icons.js';
+import { inside } from './pageops.js';
 import { app, local, go, name, canEdit, plainText } from './state.js';
 
 const mark = (text, needle) => {
@@ -18,8 +19,11 @@ const bucket = (t) => {
 };
 const remember = (q) => { if (q.trim().length > 1) local.set('wtn-queries', [q.trim(), ...(local.get('wtn-queries') || []).filter((x) => x !== q.trim())].slice(0, 6)); };
 
+const PERIODS = [[0, 'Когда угодно'], [1, 'Сегодня'], [7, 'За неделю'], [30, 'За месяц']];
+const startOf = (days) => { const d = new Date(); d.setHours(0, 0, 0, 0); return d - (days - 1) * 864e5; };
+
 export function searchBox(onPick = () => {}) {
-  let q = ''; let type = 'all'; let sort = 'recent'; let index = 0; let texts = new Map();
+  let q = ''; let type = 'all'; let sort = 'recent'; let titles = false; let since = 0; let within = ''; let index = 0; let texts = new Map();
   const input = h('input.field.big', { placeholder: 'Страницы, задачи, любой текст…', enterKeyHint: 'search', autocomplete: 'off', oninput: () => { q = input.value; index = 0; draw(); } });
   const filters = h('div.filters');
   const results = h('div.results');
@@ -31,9 +35,13 @@ export function searchBox(onPick = () => {}) {
   const draw = () => {
     const needle = q.trim().toLowerCase();
     filters.replaceChildren(...[['all', 'Всё'], ['page', 'Страницы'], ['database', 'Базы']].map(([v, l]) => h(`button.chip${type === v ? '.on' : ''}`, { onclick: () => { type = v; index = 0; draw(); } }, l)),
+      h(`button.chip${titles ? '.on' : ''}`, { onclick: () => { titles = !titles; index = 0; draw(); } }, 'Только названия'),
+      h(`button.chip${since ? '.on' : ''}`, { onclick: (e) => menu(e.currentTarget, ['Изменялись', ...PERIODS.map(([v, l]) => [v === since ? 'check' : 'clock', l, () => { since = v; index = 0; draw(); }])]) }, icon('clock'), PERIODS.find(([v]) => v === since)[1]),
+      h(`button.chip${within ? '.on' : ''}`, { onclick: (e) => menu(e.currentTarget, ['Где искать', ['home', 'Везде', () => { within = ''; index = 0; draw(); }], ...store.all().filter((p) => store.alive(p) && store.children(p.id).length).slice(0, 60).map((p) => [pIcon(p), name(p), () => { within = p.id; index = 0; draw(); }])]) }, icon('page'), h('span.ell', {}, within ? `В «${name(store.page(within))}»` : 'Везде')),
       h('span.grow'), h('button.chip', { onclick: () => { sort = sort === 'recent' ? 'title' : 'recent'; draw(); } }, icon('filter'), sort === 'recent' ? 'Сначала новые' : 'По названию'));
-    const found = store.all().filter((p) => store.alive(p) && (type === 'all' || p.type === type)).map((p) => {
-      const text = texts.get(p.id) || '';
+    const found = store.all().filter((p) => store.alive(p) && (type === 'all' || p.type === type)
+      && (!since || p.updated >= startOf(since)) && (!within || (p.id !== within && inside(p, within)))).map((p) => {
+      const text = titles ? '' : texts.get(p.id) || '';
       const at = needle ? text.toLowerCase().indexOf(needle) : -1;
       const title = name(p).toLowerCase().includes(needle);
       if (needle && !title && at < 0) return null;
@@ -49,7 +57,7 @@ export function searchBox(onPick = () => {}) {
         return [label ? h('h3', {}, label) : null, h('a.list-row.hit', { href: `#/p/${p.id}`, 'data-page': p.id, onclick: () => { remember(q); onPick(); } },
           h('span.tile', {}, pIcon(p)), h('span.row-text', {}, h('b.ell', {}, mark(name(p), needle)), snippet ? h('small.snippet', {}, mark(snippet, needle)) : where ? h('small.ell', {}, where) : null))];
       }),
-      needle && !found.length ? h('p.blank', {}, 'Ничего не нашлось') : null,
+      !found.length && (needle || since || within) ? h('p.blank', {}, 'Ничего не нашлось') : null,
       needle ? h('h3', {}, 'Действия') : null,
       needle && canEdit() ? action('plus', `Создать страницу «${q.trim()}»`, () => go(`#/p/${store.create({ title: q.trim() })}`)) : null,
       needle ? action('ai', `Спросить ИИ: ${q.trim()}`, () => { sessionStorage.setItem('wtn-q', q.trim()); go('#/ai'); }) : null,

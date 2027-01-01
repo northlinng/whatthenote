@@ -7,7 +7,7 @@ import { prefs, setPrefs, avatar } from './look.js';
 import { fmtDate, ymd, addDays } from './calendar.js';
 import { coverStyle } from './database.js';
 import { setContent } from './io.js';
-import { TEMPLATES, tasksDb } from './templates.js';
+import { allTemplates, tasksDb } from './templates.js';
 import { mdToHtml } from './editor.js';
 
 const SECTIONS = [['capture', 'Быстрая запись'], ['today', 'Сегодня'], ['continue', 'Продолжить'], ['favorites', 'Избранное'], ['recent', 'Недавнее'], ['templates', 'Шаблоны']];
@@ -102,7 +102,7 @@ export function home(main, cleanup) {
         h('span.resume-text', {}, h('b.ell', {}, name(last)), h('span.excerpt', {}, excerpts.get(last.id) || 'Пустая страница, ждёт тебя'), h('small', {}, `Изменена ${ago(last.updated)}`)))),
       favorites: () => favs.length && section('Избранное', null, h('div.shelf', {}, favs.map((p) => h('a.shelf-item', { href: `#/p/${p.id}`, 'data-page': p.id }, h('span.tile', {}, pIcon(p)), h('b', {}, name(p)))))),
       recent: () => section('Недавнее', h('a', { href: '#/search' }, 'Всё'), h('div.panel', {}, recent.slice(0, 7).map((p) => h('a.list-row.recent-card', { href: `#/p/${p.id}`, 'data-page': p.id }, h('span.tile', {}, pIcon(p)), h('span.row-text', {}, h('b.ell', {}, name(p)), h('small', {}, ago(p.updated))))))),
-      templates: () => canEdit() && section('Начать с шаблона', null, h('div.pills', {}, TEMPLATES.map(([i, l, make]) => h('button', { onclick: () => guard(async () => go(`#/p/${await make()}`)) }, `${i} ${l}`)))),
+      templates: () => canEdit() && section('Начать с шаблона', null, h('div.pills', {}, allTemplates().map(([i, l, make]) => h('button', { onclick: () => guard(async () => go(`#/p/${await make()}`)) }, `${i} ${l}`)))),
     };
     const { order, hidden } = layout();
     const focused = document.activeElement;

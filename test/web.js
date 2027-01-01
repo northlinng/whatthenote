@@ -76,7 +76,7 @@ try {
   await a.waitForFunction(() => document.querySelector('.ProseMirror img[src^="/f/"]')?.naturalWidth > 0);
   assert.equal(await a.locator('.ProseMirror img').count(), 1);
   assert.match(await a.locator('.cover').getAttribute('style'), /url\("\/f\//);
-  assert.equal(await a.locator('.ProseMirror input.caption').inputValue(), 'Фото из поиска');
+  assert.equal(await a.locator('.ProseMirror textarea.caption').inputValue(), 'Фото из поиска');
   await a.waitForTimeout(800); await a.screenshot({ path: `${shots}/page.png` });
   step('обложка и фото лежат в своих файлах, чужая ссылка вырезана');
   assert.deepEqual(errors, []);

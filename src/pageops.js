@@ -6,6 +6,7 @@ import { SUB_MODES } from './subpages.js';
 import { pIcon } from './icons.js';
 import { app, go, name, guard, canEdit } from './state.js';
 import { exportPage, importFiles, getContent, getRaw, setContent } from './io.js';
+import { saveTemplate } from './templates.js';
 import { linkify } from './links.js';
 
 export const inside = (x, id) => { for (let i = 0; x && i < 50; i++, x = x.parent ? store.page(x.parent) : null) if (x.id === id) return true; return false; };
@@ -37,7 +38,13 @@ export function pageMenu(anchor, id, { open = true } = {}) {
     open ? ['external', 'Открыть в новой вкладке', () => window.open(`/#/p/${id}`, '_blank', 'noopener')] : null,
     ['star', p.fav ? 'Убрать из избранного' : 'В избранное', () => store.update(id, { fav: !p.fav })],
     ['link', 'Копировать ссылку', () => copyText(`${location.origin}/#/p/${id}`, 'Ссылка скопирована')],
-    edit ? ['edit', 'Переименовать', async () => { const t = await ask('Название', p.title); if (t !== null) store.update(id, { title: t }); }] : null,
+    db || !edit ? null : [p.locked ? 'unlock' : 'lock', p.locked ? 'Разблокировать' : 'Режим чтения', () => store.update(id, { locked: !p.locked })],
+    db || !edit ? null : ['template', 'Сохранить как шаблон', () => guard(async () => {
+      const label = await ask('Название шаблона', p.title); if (!label) return;
+      await saveTemplate(id, label);
+      toast('Шаблон сохранён: он в «Шаблонах» и на главной');
+    })],
+    edit && !p.locked ? ['edit', 'Переименовать', async () => { const t = await ask('Название', p.title); if (t !== null) store.update(id, { title: t }); }] : null,
     edit ? ['plus', 'Добавить подстраницу', () => go(`#/p/${store.create({ parent: id })}`)] : null,
     edit ? ['copy', 'Дублировать', () => guard(async () => go(`#/p/${await duplicate(id)}`))] : null,
     edit ? ['move', 'Переместить в…', () => menu(anchor, ['Куда', ['home', 'В корень', () => store.update(id, { parent: null })], ...store.all().filter((x) => store.alive(x) && !inside(x, id) && store.page(x.parent)?.type !== 'database').slice(0, 80).map((x) => [pIcon(x), name(x), () => store.update(id, { parent: x.id })])])] : null,

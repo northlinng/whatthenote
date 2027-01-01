@@ -244,7 +244,12 @@ export function mountEditor(host, pageId, doc, readOnly) {
     editorProps: {
       handlePaste: (_, e) => { const f = [...(e.clipboardData?.files || [])]; if (!f.length) return false; insertFiles(editor, f); return true; },
       handleDrop: (view, e, _, moved) => { const f = [...(e.dataTransfer?.files || [])]; if (moved || !f.length) return false; e.preventDefault(); insertFiles(editor, f, view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos); return true; },
-      handleClick: (_, __, e) => { const a = e.target.closest('a'); if (a && (e.metaKey || e.ctrlKey || readOnly)) { window.open(a.href, '_blank', 'noopener'); return true; } return false; },
+      handleClick: (_, __, e) => { const a = e.target.closest('a'); if (a && (e.metaKey || e.ctrlKey || readOnly)) {
+        // в режиме чтения ссылки внутри приложения открываются тут же, а не новой вкладкой
+        const own = a.getAttribute('href')?.replace(location.origin, '').replace(/^\//, '');
+        if (own?.startsWith('#/') && !e.metaKey && !e.ctrlKey) location.hash = own; else window.open(a.href, '_blank', 'noopener');
+        return true;
+      } return false; },
     },
     onUpdate: ({ transaction }) => { if (!transaction.getMeta('y-sync$') && Date.now() - (store.page(pageId)?.updated || 0) > 30000) store.update(pageId, { updated: Date.now() }); },
     onSelectionUpdate: () => paintBubble(),

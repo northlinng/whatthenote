@@ -192,8 +192,12 @@ main.enter>*{animation:rise .38s var(--ease) both}
 .img-frame{position:relative;max-width:100%}.img-frame img{width:100%;border-radius:12px}.img-block .img-frame:not([style*=width]){width:auto}
 .img-grip{position:absolute;right:4px;top:50%;width:6px;height:44px;margin-top:-22px;border-radius:4px;background:#fff;box-shadow:0 0 0 1px #0004;cursor:ew-resize;opacity:0;touch-action:none;transition:opacity .15s}
 .img-tools{position:absolute;top:6px;right:6px;display:flex;gap:2px;padding:3px;border-radius:10px;background:#16151ccc;color:#fff;opacity:0;pointer-events:none;transition:opacity .15s}.img-tools button{width:28px;height:26px;border-radius:6px}.img-tools button:hover{background:#ffffff2e}
-.img-block:hover .img-grip,.img-block:hover .img-tools,.ProseMirror-selectednode .img-grip,.ProseMirror-selectednode .img-tools{opacity:1;pointer-events:auto}
-.caption{border:0;outline:0;background:none;text-align:center;font-size:13px;color:var(--muted);width:100%;display:none}.img-block.captioned .caption,.img-block:focus-within .caption{display:block}
+@media(hover:hover){.img-block:hover .img-grip,.img-block:hover .img-tools{opacity:1;pointer-events:auto}}
+.ProseMirror-selectednode .img-grip,.ProseMirror-selectednode .img-tools{opacity:1;pointer-events:auto}
+.caption{border:0;outline:0;background:none;text-align:center;font-size:13px;color:var(--muted);width:100%}
+.cap{display:none;width:100%}.img-block.captioned .cap,.img-block:focus-within .cap{display:grid}
+.cap>.caption,.cap::after{grid-area:1/1;min-width:0;font:13px/1.4 inherit;font-family:inherit;padding:2px 0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center}
+.cap>.caption{resize:none;overflow:hidden}.cap::after{content:attr(data-value) ' ';visibility:hidden}
 .ProseMirror iframe.pdf{width:100%;height:70vh;border:1px solid var(--line);border-radius:12px}.file-link{display:inline-block;padding:4px 0}
 .mention{border-radius:6px;padding:0 3px;font-weight:600;white-space:nowrap}.ProseMirror a.mention{text-decoration:none;border-bottom:1px solid var(--line)}.mention:hover{background:var(--hover)}.m-user{color:var(--accent);background:var(--hover)}.m-date{color:var(--muted)}
 .math{cursor:pointer;border-radius:8px;padding:0 3px}.math:hover{background:var(--hover)}div.math{padding:6px;overflow-x:auto;text-align:center}
@@ -540,3 +544,13 @@ button,a,.nav-item,.list-row,.card{touch-action:manipulation}
 .ver-view .ver-doc{min-height:0;padding:0;outline:none}
 @media(max-width:700px){.ver{grid-template-columns:1fr;grid-template-rows:minmax(0,32%) minmax(0,1fr)}}
 .action-pics{display:flex;gap:8px;overflow-x:auto;margin:8px 0}.action-pics img{height:84px;border-radius:14px;flex:none}
+
+.lock-btn.on{background:color-mix(in srgb,currentColor 12%,transparent)}
+.prop button:disabled{cursor:default;opacity:1;color:inherit}
+.filters{flex-wrap:wrap}
+.ev{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.ev.dragging{opacity:.35}
+.ev.drag-ghost{position:fixed!important;z-index:90;margin:0;pointer-events:none;box-shadow:0 10px 28px #0006;transform:scale(1.04)}
+[data-date].drop{background:color-mix(in srgb,currentColor 9%,transparent)}
+.chip .ell{max-width:140px}
+.ProseMirror[contenteditable=false] .ProseMirror-selectednode{outline:none!important;box-shadow:none!important}

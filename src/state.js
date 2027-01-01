@@ -33,6 +33,7 @@ export function events() {
     return store.children(db.id).filter((r) => rawValue(r, dp)?.start).map((r) => ({
       id: r.id, title: r.title, color, db: db.id, ...rawValue(r, dp),
       todo: !!(status || check), done: status ? rawValue(r, status) === doneId : check ? !!rawValue(r, check) : false,
+      move: (when) => store.update(r.id, { [`p:${dp.id}`]: { ...rawValue(store.page(r.id), dp), ...when } }),
       toggle: () => {
         if (status) store.update(r.id, { [`p:${status.id}`]: rawValue(store.page(r.id), status) === doneId ? status.options[0].id : doneId });
         else if (check) store.update(r.id, { [`p:${check.id}`]: !rawValue(store.page(r.id), check) });

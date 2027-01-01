@@ -100,15 +100,17 @@ export const ImageBlock = Image.extend({
     return ({ node, editor, getPos }) => {
       let current = node;
       const img = h('img');
-      const caption = h('input.caption', { 'data-ui': '', placeholder: 'Подпись', onchange: () => setAttrs(editor, getPos, { caption: caption.value }), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); caption.blur(); } } });
+      const caption = h('textarea.caption', { 'data-ui': '', rows: 1, placeholder: 'Подпись', oninput: () => { cap.dataset.value = caption.value; }, onchange: () => setAttrs(editor, getPos, { caption: caption.value }), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); caption.blur(); } } });
       const frame = h('div.img-frame', {}, img);
-      const dom = h('figure.img-block', { contentEditable: 'false' }, frame, caption);
+      const cap = h('div.cap', {}, caption); // невидимый двойник текста растягивает поле под длинную подпись
+      const dom = h('figure.img-block', { contentEditable: 'false' }, frame, cap);
       const paint = (n) => {
         current = n;
         img.src = n.attrs.src; img.alt = n.attrs.caption || n.attrs.alt || '';
         frame.style.width = n.attrs.width ? `${n.attrs.width}%` : '';
         dom.dataset.align = n.attrs.align || 'center';
         if (document.activeElement !== caption) caption.value = n.attrs.caption || '';
+        cap.dataset.value = caption.value;
         caption.readOnly = !editor.isEditable;
         dom.classList.toggle('captioned', !!n.attrs.caption);
       };

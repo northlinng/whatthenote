@@ -74,7 +74,7 @@ try {
   assert.ok(await fits(), 'страница не влезает в телефон');
   await b.screenshot({ path: `${shots}/phone-page.png` });
   await b.click('.burger'); await b.waitForTimeout(450); await b.screenshot({ path: `${shots}/phone-drawer.png` }); await b.mouse.click(370, 400);
-  await b.click('.crumb-actions button >> nth=1'); await b.waitForSelector('.popover.sheet'); await b.waitForTimeout(400); await b.screenshot({ path: `${shots}/phone-sheet.png` });
+  await b.click('.crumb-actions [title=Действия]'); await b.waitForSelector('.popover.sheet'); await b.waitForTimeout(400); await b.screenshot({ path: `${shots}/phone-sheet.png` });
   await b.keyboard.press('Escape'); await b.waitForSelector('.popover', { state: 'detached' }); step('меню и нижняя шторка на телефоне');
   await b.evaluate(() => navigator.serviceWorker.ready);
   await b.waitForTimeout(1000);

@@ -9,7 +9,7 @@ import { renderDatabase, initDatabase, display, editValue, coverStyle, TYPES } f
 import { calendarView, fmtDate } from './calendar.js';
 import { app, local, go, name, guard, canEdit, refreshMe, events } from './state.js';
 import { applyLook, adoptPrefs, setPrefs, prefs, wallLayer, logo, avatar } from './look.js';
-import { TEMPLATES, eventsDb, welcome } from './templates.js';
+import { templateMenu, eventsDb, welcome } from './templates.js';
 import { importFiles } from './io.js';
 import { pageMenu } from './pageops.js';
 import './offline.js';
@@ -126,7 +126,7 @@ function paintSidebar() {
       favs.length ? [h('div.nav-title', {}, 'Избранное'), favs.map((p) => h('a.nav-link', { href: `#/p/${p.id}`, 'data-page': p.id }, h('span.mi', {}, pageIcon(p)), h('span.ell', {}, name(p))))] : null,
       h('div.nav-title.tree-root', {}, 'Страницы'), h('div.tree', {}, tree()),
       canEdit() ? h('button.nav-link', { onclick: () => go(`#/p/${store.create()}`) }, h('span.mi', {}, icon('plus')), 'Новая страница') : null,
-      canEdit() ? h('button.nav-link', { onclick: (e) => menu(e.currentTarget, ['Шаблоны', ...TEMPLATES.map(([i, l, make]) => [i, l, () => guard(async () => go(`#/p/${await make()}`))])]) }, h('span.mi', {}, icon('template')), 'Шаблоны') : null,
+      canEdit() ? h('button.nav-link', { onclick: (e) => templateMenu(e.currentTarget) }, h('span.mi', {}, icon('template')), 'Шаблоны') : null,
       link('#/trash', 'trash', 'Корзина')),
     h('button.account', { onclick: (e) => accountMenu(e.currentTarget) }, avatar(u), h('span.ws-text', {}, h('b.ell', {}, u.name), h('small.ell.muted', {}, u.username ? `@${u.username}` : u.email)), h('span.muted', {}, icon('settings'))));
   sidebar.querySelector('.nav-scroll').scrollTop = scroll;
@@ -234,7 +234,10 @@ async function pageView(id, my) {
   if (page.type === 'database' && !page.views) { initDatabase(id); page = store.page(id); }
   const doc = await store.doc(`p:${id}`);
   if (my !== routeNo) return;
-  const ro = !canEdit();
+  const viewer = !canEdit();
+  const locked = page.type !== 'database' && !!page.locked;
+  const ro = viewer || locked;
+  const relock = () => { const y = main.scrollTop; route().then(() => { main.scrollTop = y; }); };
   const head = h('div.page-head');
   const props = h('div.props');
   const title = h('textarea.title', { placeholder: 'Без названия', rows: 1, value: page.title, readOnly: ro, oninput: () => { grow(); store.update(id, { title: title.value.replace(/\n/g, ' ') }); }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); body.querySelector('.ProseMirror')?.focus(); } } });
@@ -248,6 +251,7 @@ async function pageView(id, my) {
   const setCover = (a) => menu(a, ['Обложка', ...GRADIENTS.map((g, i) => [h('span.swatch', { style: `background:${g}` }), ['Графит', 'Бумага', 'Туман', 'Уголь', 'Ночь', 'Лён'][i], () => store.update(id, { cover: g })]), ['⬆️', 'Своя картинка', async () => { const [f] = await pickFile('image/*'); if (f) store.update(id, { cover: await store.addFile(f) }); }], ['✕', 'Убрать', () => store.update(id, { cover: '' })]]);
   const paint = () => {
     const p = store.page(id); if (!p) return;
+    if (p.type !== 'database' && !!p.locked !== locked) return queueMicrotask(() => { if (my === routeNo) relock(); });
     look();
     cover.className = p.cover ? 'cover' : '';
     cover.style.cssText = p.cover ? coverStyle(p.cover) : '';
@@ -256,12 +260,13 @@ async function pageView(id, my) {
       ro ? '' : h('div.head-actions', {}, p.icon ? null : h('button', { onclick: (e) => emojiPicker(e.currentTarget, (icon) => store.update(id, { icon })) }, icon('smile'), 'Иконка'), h('button', { onclick: (e) => setCover(e.currentTarget) }, icon('image'), 'Обложка'))].filter(Boolean));
     if (document.activeElement !== title) { title.value = p.title; requestAnimationFrame(grow); }
     const db = store.page(p.parent);
-    props.replaceChildren(...(db?.type === 'database' ? (db.props || []).map((pr) => h('div.prop', {}, h('span.muted', {}, `${TYPES[pr.type][0]} ${pr.name}`), h('button', { onclick: (e) => editValue(e.currentTarget, id, pr, db.id) }, display(p, pr) || h('span.muted', {}, 'Пусто')))) : []));
+    props.replaceChildren(...(db?.type === 'database' ? (db.props || []).map((pr) => h('div.prop', {}, h('span.muted', {}, `${TYPES[pr.type][0]} ${pr.name}`), h('button', { disabled: ro, onclick: (e) => editValue(e.currentTarget, id, pr, db.id) }, display(p, pr) || h('span.muted', {}, 'Пусто')))) : []));
     const chain = []; for (let x = p; x && chain.length < 8; x = x.parent ? store.page(x.parent) : null) chain.unshift(x);
     const actions = h('div.crumb-actions', {},
       h('button.icon-btn', { title: 'Избранное', class: p.fav ? 'faved' : '', onclick: () => store.update(id, { fav: !p.fav }) }, icon('star')),
+      p.type === 'database' ? null : h('button.icon-btn.lock-btn', { title: locked ? 'Разблокировать' : 'Режим чтения', class: locked ? 'on' : '', 'aria-pressed': String(locked), onclick: () => { store.update(id, { locked: !locked }); toast(locked ? 'Можно редактировать' : 'Режим чтения: случайно не отредактируешь'); } }, icon(locked ? 'lock' : 'unlock')),
       h('button.icon-btn', { title: 'Действия', onclick: (e) => pageMenu(e.currentTarget, id, { open: false }) }, icon('dots')));
-    crumbs.replaceChildren(h('div.path', {}, chain.map((x, i) => [i ? h('span.muted', {}, '/') : null, h('a', { href: `#/p/${x.id}`, 'data-page': x.id }, pageIcon(x), h('span.ell', {}, name(x)))])), ro ? '' : actions);
+    crumbs.replaceChildren(h('div.path', {}, chain.map((x, i) => [i ? h('span.muted', {}, '/') : null, h('a', { href: `#/p/${x.id}`, 'data-page': x.id }, pageIcon(x), h('span.ell', {}, name(x)))])), viewer ? '' : actions);
   };
   wrap.append(head, title, props, body, page.type === 'database' ? '' : subs, page.type === 'database' ? '' : comments);
   main.append(cover, wrap);
@@ -277,8 +282,8 @@ async function pageView(id, my) {
   const list = doc.getArray('comments');
   const paintComments = () => {
     const input = h('input.field', { placeholder: 'Комментарий…' });
-    comments.replaceChildren(h('div.nav-title', {}, 'Комментарии'), ...list.toArray().map((c, i) => h('div.comment', {}, h('b', {}, c.name), h('span.muted', {}, ` ${new Date(c.at).toLocaleString('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`), ro ? null : h('button.icon-btn', { title: 'Решено', onclick: () => list.delete(i, 1) }, '✓'), h('div', {}, c.text))),
-      ro ? '' : h('form', { onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) list.push([{ name: app.me.user.name, text: input.value.trim(), at: Date.now() }]); } }, input));
+    comments.replaceChildren(h('div.nav-title', {}, 'Комментарии'), ...list.toArray().map((c, i) => h('div.comment', {}, h('b', {}, c.name), h('span.muted', {}, ` ${new Date(c.at).toLocaleString('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`), viewer ? null : h('button.icon-btn', { title: 'Решено', onclick: () => list.delete(i, 1) }, '✓'), h('div', {}, c.text))),
+      viewer ? '' : h('form', { onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) list.push([{ name: app.me.user.name, text: input.value.trim(), at: Date.now() }]); } }, input));
   };
   paintComments(); list.observe(paintComments); cleanup.push(() => list.unobserve(paintComments));
 }
@@ -291,7 +296,7 @@ function calendar() {
     const sources = [...new Set(all.map((e) => e.db))].map((id) => store.page(id));
     host.replaceChildren(
       h('div.sources', {}, sources.map((s) => h('label.tag', {}, h('input', { type: 'checkbox', checked: !calState.hidden.has(s.id), onchange: () => { if (!calState.hidden.delete(s.id)) calState.hidden.add(s.id); draw(); } }), ` ${name(s)}`))),
-      calendarView(all.filter((e) => !calState.hidden.has(e.db)), calState, { rerender: draw, onOpen: (id) => go(`#/p/${id}`), onCreate: (start) => guard(async () => {
+      calendarView(all.filter((e) => !calState.hidden.has(e.db)), calState, { rerender: draw, onMove: canEdit() ? (i, when) => i.move(when) : null, onOpen: (id) => go(`#/p/${id}`), onCreate: (start) => guard(async () => {
         if (!canEdit()) return;
         const title = await ask(`Событие · ${fmtDate(start)}`, '', 'Название');
         if (title) store.create({ parent: eventsDb(), title, 'p:when': { start } });

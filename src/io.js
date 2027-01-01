@@ -147,7 +147,9 @@ export async function exportBackup() {
     pages.push({ ...p, content, comments });
     await grab([content, p.cover]);
   }
-  download(`masterplan-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'masterplan', version: 1, pages, files, synced: blocks }), 'application/json');
+  const templates = Object.fromEntries(store.root.getMap('templates').entries());
+  await grab(Object.values(templates));
+  download(`masterplan-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'masterplan', version: 1, pages, files, synced: blocks, templates }), 'application/json');
 }
 
 async function restore(data, parent) {
@@ -177,6 +179,7 @@ async function restore(data, parent) {
     if (content) await setContent(id, content);
     if (comments?.length) (await store.doc(`p:${id}`)).getArray('comments').push(comments);
   }
+  for (const t of Object.values(data.templates || {})) store.root.getMap('templates').set(uid(), t);
   return data.pages.length;
 }
 // data: URL разбираем руками — CSP не даёт fetch() по data:
