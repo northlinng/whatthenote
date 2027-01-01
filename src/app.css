@@ -539,3 +539,4 @@ button,a,.nav-item,.list-row,.card{touch-action:manipulation}
 .ver-head{display:flex;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--card);padding-bottom:8px;z-index:1}
 .ver-view .ver-doc{min-height:0;padding:0;outline:none}
 @media(max-width:700px){.ver{grid-template-columns:1fr;grid-template-rows:minmax(0,32%) minmax(0,1fr)}}
+.action-pics{display:flex;gap:8px;overflow-x:auto;margin:8px 0}.action-pics img{height:84px;border-radius:14px;flex:none}

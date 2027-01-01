@@ -18,8 +18,11 @@ const lookup = (host, opts, cb) => dns.lookup(host, { all: true }, (err, list) =
   return opts.all ? cb(null, list) : cb(null, list[0].address, list[0].family);
 });
 
+// только для тестов: разрешить поддельный «интернет» на localhost
+const testLocal = () => process.env.NODE_ENV === 'test' && process.env.WEB_ALLOW_LOCAL === '1';
 export function checkUrl(raw) {
   const u = new URL(raw);
+  if (testLocal() && u.hostname === '127.0.0.1') return u;
   if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port) throw new Error('bad url');
   const host = u.hostname.replace(/^\[|\]$/g, '');
   if (net.isIP(host) && !isPublic(host)) throw new Error('private');
@@ -39,6 +42,32 @@ function fetchHead(raw, hops = 0) {
       const done = () => { if (settled) return; settled = true; resolve({ url: u.href, html: Buffer.concat(chunks).toString('utf8') }); };
       res.on('data', (c) => { chunks.push(c); size += c.length; if (size > 400_000) { done(); res.destroy(); } });
       res.on('end', done); res.on('error', done);
+    });
+    req.on('error', reject);
+  });
+}
+/** Скачать чужой файл с теми же запретами на внутреннюю сеть, что и у превью. */
+export function fetchBytes(raw, opts, hops = 0) {
+  const { max, accept, types, truncate } = opts;
+  return new Promise((resolve, reject) => {
+    const u = checkUrl(raw);
+    const req = (u.protocol === 'https:' ? https : http).get(u, { ...(testLocal() ? {} : { lookup }), agent: false, headers: { 'User-Agent': 'masterplan/2.5 (https://github.com/northlinng/whatthenote)', Accept: accept }, signal: AbortSignal.timeout(20000) }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        if (hops >= 4) return reject(new Error('redirects'));
+        try { return resolve(fetchBytes(new URL(res.headers.location, u).href, opts, hops + 1)); } catch (e) { return reject(e); }
+      }
+      const type = (res.headers['content-type'] || '').split(';')[0].trim();
+      if (res.statusCode !== 200 || !types.test(type)) { res.destroy(); return reject(new Error(`bad response ${res.statusCode} ${type}`)); }
+      const chunks = []; let size = 0;
+      const done = () => resolve({ type, data: Buffer.concat(chunks) });
+      res.on('data', (c) => {
+        chunks.push(c); size += c.length;
+        if (size <= max) return;
+        if (truncate) done(); else reject(new Error('too big'));
+        res.destroy();
+      });
+      res.on('end', done); res.on('error', reject);
     });
     req.on('error', reject);
   });

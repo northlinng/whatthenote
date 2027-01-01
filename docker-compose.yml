@@ -6,8 +6,16 @@ services:
     environment:
       COOKIE_SECURE: "1"
       TRUST_PROXY: "1"
+      SEARXNG_URL: http://searxng:8080
     volumes: [data:/data]
     ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
+  # свой поисковик для ИИ: без ключей и лимитов, наружу не торчит
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-masterplan-internal-only}
+    volumes: [./searxng/settings.yml:/etc/searxng/settings.yml:ro]
   caddy:
     profiles: [caddy]
     image: caddy:2-alpine

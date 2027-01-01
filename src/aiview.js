@@ -37,6 +37,11 @@ function linkWords(root) {
   for (const node of nodes) node.replaceWith(...node.nodeValue.split(/(\[\[[^[\]]+\]\])/).map((part) => { const m = /^\[\[(.+)\]\]$/.exec(part); const p = m && findPage(m[1]); return p ? h('a', { href: `#/p/${p.id}` }, name(p)) : m ? m[1] : part; }));
 }
 
+const pictures = (a) => {
+  const ids = [...new Set([...JSON.stringify(a).matchAll(/\bimg:(\d+)/g)].map((m) => m[1]))].slice(0, 6);
+  return ids.length ? h('div.action-pics', {}, ids.map((n) => h('img', { src: `/api/ai/image/${n}`, alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }))) : null;
+};
+
 export function aiScreen(main, crumbs, cleanup) {
   let chats = local.get('wtn-chats') || [];
   let current = local.get('wtn-chat');
@@ -89,14 +94,14 @@ export function aiScreen(main, crumbs, cleanup) {
       row.sig = sig;
       const pending = actions.map((_, n) => n).filter((n) => !state[n]);
       row.extra.replaceChildren(...[
-        ...actions.map((a, n) => h('div.action', {}, h('b', {}, describe(a)), preview(a) ? h('pre', {}, preview(a)) : null,
+        ...actions.map((a, n) => h('div.action', {}, h('b', {}, describe(a)), preview(a) ? h('pre', {}, preview(a)) : null, pictures(a),
           state[n] ? h('button.btn', { onclick: () => guard(() => open(state[n])) }, icon('check'), 'Готово — открыть')
             : h('button.btn.primary.do', { disabled: busy.has(m.seq) || !canEdit(), onclick: () => run(m, actions, [n]) }, busy.has(m.seq) ? 'Делаю…' : 'Сделать'))),
         pending.length > 1 ? h('button.btn.primary.do-all', { disabled: busy.has(m.seq) || !canEdit(), onclick: () => run(m, actions, pending) }, `Сделать всё (${pending.length})`) : null,
         broken ? h('p.warn', {}, 'ИИ прислал действие с кривым форматом.', h('button.link', { onclick: () => send('Пришли действие ещё раз: один корректный JSON в блоке wtn.') }, 'Попросить переделать')) : null,
         m.status === 'cut' || (building && m.status !== 'running') ? h('p.warn', {}, 'Ответ оборвался на лимите.', h('button.link', { onclick: () => send('Ответ оборвался. Сделай то же самое, но разбей на несколько блоков wtn поменьше.') }, 'Переделать частями')) : null,
         m.status === 'stopped' ? h('p.warn', {}, 'Остановлено.') : null,
-        m.status === 'ok' && text && canEdit() ? h('button.link', { onclick: () => guard(async () => { const id = store.create({ title: text.split('\n')[0].replace(/[#*>]/g, '').trim().slice(0, 60) || 'Ответ ИИ', icon: '✨' }); await setContent(id, safeHtml(text)); go(`#/p/${id}`); }) }, 'Сохранить как страницу') : null,
+        m.status === 'ok' && text && canEdit() ? h('button.link', { onclick: () => guard(async () => { const id = store.create({ title: text.split('\n')[0].replace(/[#*>]/g, '').trim().slice(0, 60) || 'Ответ ИИ', icon: '✨' }); await setContent(id, safeHtml(text.replace(/^>( (🔎|🖼|📄).*)?$/gmu, ''))); go(`#/p/${id}`); }) }, 'Сохранить как страницу') : null,
       ].filter(Boolean));
     }
     if (m.status === 'running') { if (!row.progress.isConnected) row.el.append(row.progress); } else row.progress?.remove();
