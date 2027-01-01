@@ -1,9 +1,10 @@
-import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
+import { zipSync, strToU8 } from 'fflate';
+import { importNotion } from './notion.js';
 import * as Y from 'yjs';
 import { store } from './store.js';
 import { headless, mdToHtml } from './editor.js';
 import { textValue, rawValue, option, statusOptions } from './database.js';
-import { uid, download } from './ui.js';
+import { uid, download, modal, h } from './ui.js';
 
 const safe = (s) => (s || 'Без названия').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
 
@@ -184,13 +185,14 @@ const fetchData = async (url) => new Blob([Uint8Array.from(atob(url.slice(url.in
 const isDate = (v) => /^\d{4}-\d\d-\d\d|^[A-Z][a-z]+ \d{1,2}, \d{4}/.test(v) && !Number.isNaN(Date.parse(v));
 const isoDate = (v) => { if (/^\d{4}-\d\d-\d\d(T\d\d:\d\d)?/.test(v)) return v.slice(0, v[10] === 'T' ? 16 : 10); const d = new Date(v); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-export function importCSV(title, text, parent) {
+export function importCSV(title, text, parent, isFile = null) {
   const [head, ...rows] = parseCSV(text);
   if (!head) return null;
   const props = head.slice(1).map((name, n) => {
     const values = rows.map((r) => r[n + 1] || '').filter(Boolean);
     const unique = [...new Set(values)];
     const all = (f) => values.length && values.every(f);
+    if (isFile && all(isFile)) return { id: uid(), name, type: 'files' };
     if (all((v) => !Number.isNaN(Number(v)))) return { id: uid(), name, type: 'number' };
     if (all(isDate)) return { id: uid(), name, type: 'date' };
     if (all((v) => /^(yes|no|да|нет|true|false)$/i.test(v))) return { id: uid(), name, type: 'check' };
@@ -198,16 +200,20 @@ export function importCSV(title, text, parent) {
     return { id: uid(), name, type: 'text' };
   });
   const db = store.create({ title, parent, type: 'database', props, views: [{ id: uid(), name: 'Таблица', type: 'table' }] });
-  const byTitle = new Map();
+  const byTitle = new Map(); const files = [];
   rows.forEach((r, i) => {
     const values = {};
     props.forEach((p, n) => {
-      const v = r[n + 1] || ''; if (!v) return;
+      const v = r[n + 1] || ''; if (!v || p.type === 'files') return;
       values[`p:${p.id}`] = p.type === 'number' ? Number(v) : p.type === 'date' ? { start: isoDate(v) } : p.type === 'check' ? /^(yes|да|true)$/i.test(v) : p.type === 'select' ? p.options.find((o) => o.name === v)?.id : v;
     });
-    byTitle.set(safe(r[0]), store.create({ parent: db, title: r[0] || '', order: Date.now() + i, ...values }));
+    const row = store.create({ parent: db, title: r[0] || '', order: Date.now() + i, ...values });
+    // одинаковые названия — не редкость: каждой странице своя строка
+    const key = (r[0] || '').trim();
+    byTitle.set(key, [...(byTitle.get(key) || []), row]);
+    props.forEach((p, n) => { if (p.type === 'files' && r[n + 1]) files.push({ row, prop: p.id, value: r[n + 1] }); });
   });
-  return { db, byTitle };
+  return { db, byTitle, files };
 }
 
 async function importPage(name, text, parent, format) {
@@ -226,50 +232,19 @@ async function importPage(name, text, parent, format) {
   return id;
 }
 
-// Экспорт Notion: "Название <32 hex>.md", подстраницы лежат в одноимённой папке, базы — csv.
 const strip = (s) => s.replace(/ [0-9a-f]{32}(_all)?$/i, '');
-async function importZip(bytes, parent) {
-  let entries = unzipSync(bytes);
-  for (const [name, data] of Object.entries(entries)) if (name.endsWith('.zip')) { delete entries[name]; Object.assign(entries, unzipSync(data)); }
-  const nodes = new Map();
-  for (const [path, data] of Object.entries(entries)) {
-    const m = /^(.*?)\.(md|csv|html|txt)$/i.exec(path);
-    if (!m || /(^|\/)(__MACOSX|\.)/.test(path)) continue;
-    const key = m[1].replace(/_all$/, '');
-    if (nodes.has(key) && !/_all\.csv$/i.test(path)) continue;
-    nodes.set(key, { format: m[2].toLowerCase(), data, path });
-  }
-  const made = new Map(); const rowsByDir = new Map(); let count = 0;
-  for (const [key, n] of [...nodes].sort((a, b) => a[0].split('/').length - b[0].split('/').length)) {
-    const parts = key.split('/'); const name = strip(parts.pop()); const dir = parts.join('/');
-    let up = parent;
-    for (let i = parts.length; i > 0; i--) {
-      const k = parts.slice(0, i).join('/');
-      if (made.has(k)) { up = made.get(k); break; }
-    }
-    const row = rowsByDir.get(dir)?.get(safe(name));
-    if (row && n.format === 'md') {
-      await setContent(row, mdToHtml(strFromU8(n.data).replace(/^\s*# .+\n+/, '')));
-      made.set(key, row);
-    } else if (n.format === 'csv') {
-      const res = importCSV(name, strFromU8(n.data), up);
-      if (res) { made.set(key, res.db); rowsByDir.set(key, res.byTitle); }
-    } else made.set(key, await importPage(name, strFromU8(n.data), up, n.format));
-    count++;
-  }
-  return count;
-}
-
 export async function importFiles(files, parent = null) {
   let count = 0;
+  const warnings = [];
   for (const f of files) {
     const name = strip(f.name.replace(/\.[^.]+$/, ''));
     const ext = f.name.split('.').pop().toLowerCase();
-    if (ext === 'zip') count += await importZip(new Uint8Array(await f.arrayBuffer()), parent);
+    if (ext === 'zip') { const r = await importNotion(new Uint8Array(await f.arrayBuffer()), parent); count += r.count; warnings.push(...r.warnings); }
     else if (ext === 'json') count += await restore(JSON.parse(await f.text()), parent);
     else if (ext === 'csv') { importCSV(name, await f.text(), parent); count++; }
     else if (['md', 'markdown', 'txt', 'html', 'htm'].includes(ext)) { await importPage(name, await f.text(), parent, ext === 'htm' ? 'html' : ext === 'markdown' ? 'md' : ext); count++; }
     else throw new Error(`Не умею импортировать .${ext}`);
   }
+  if (warnings.length) modal('Не всё доехало', h('div', {}, warnings.slice(0, 50).map((w) => h('p', {}, w))));
   return count;
 }

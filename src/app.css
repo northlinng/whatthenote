@@ -526,3 +526,16 @@ button,a,.nav-item,.list-row,.card{touch-action:manipulation}
 /* телефон: колонки друг под другом без «линейки», таблицы не рвут слова, а листаются */
 @media(max-width:760px){.ProseMirror div[data-columns]:hover>div[data-column]+div[data-column]{box-shadow:none}
 .ProseMirror .tableWrapper table{table-layout:auto;width:max-content!important;min-width:100%!important}.ProseMirror .tableWrapper td,.ProseMirror .tableWrapper th{min-width:108px;max-width:240px}.ProseMirror .tableWrapper td p,.ProseMirror .tableWrapper th p{overflow-wrap:normal;word-break:normal}}
+
+/* история версий */
+.history .modal{max-width:860px;height:76dvh;display:flex;flex-direction:column;overflow:hidden}
+.history .modal-body{flex:1;min-height:0}
+.ver{display:grid;grid-template-columns:220px 1fr;gap:12px;height:100%;min-height:0}
+.ver-list{overflow:auto;display:flex;flex-direction:column;gap:4px}
+.ver-item{display:flex;flex-direction:column;text-align:left;padding:8px 10px;border-radius:12px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.ver-item small{color:var(--muted);font-size:12px}
+.ver-item:hover,.ver-item.on{background:var(--hover)}
+.ver-view{overflow:auto;min-width:0}
+.ver-head{display:flex;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--card);padding-bottom:8px;z-index:1}
+.ver-view .ver-doc{min-height:0;padding:0;outline:none}
+@media(max-width:700px){.ver{grid-template-columns:1fr;grid-template-rows:minmax(0,32%) minmax(0,1fr)}}

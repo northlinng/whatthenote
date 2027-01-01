@@ -1,3 +1,4 @@
+import { openHistory } from './history.js';
 // Действия над страницей: одно меню и для «⋯», и для правого клика, и для долгого нажатия.
 import { store } from './store.js';
 import { menu, modal, toast, ask, pickFile, h, uid } from './ui.js';
@@ -41,6 +42,7 @@ export function pageMenu(anchor, id, { open = true } = {}) {
     edit ? ['copy', 'Дублировать', () => guard(async () => go(`#/p/${await duplicate(id)}`))] : null,
     edit ? ['move', 'Переместить в…', () => menu(anchor, ['Куда', ['home', 'В корень', () => store.update(id, { parent: null })], ...store.all().filter((x) => store.alive(x) && !inside(x, id) && store.page(x.parent)?.type !== 'database').slice(0, 80).map((x) => [pIcon(x), name(x), () => store.update(id, { parent: x.id })])])] : null,
     db || !edit ? null : ['link', 'Оживить [ссылки] в тексте', () => guard(async () => { const n = await linkify(id); toast(n ? `Ожило ссылок: ${n}` : 'Нечего оживлять: страниц с такими названиями нет'); })],
+    db ? null : ['clock', 'История версий', () => openHistory(id)],
     ['ai', 'Спросить ИИ про это', () => { sessionStorage.setItem('wtn-about', id); go('#/ai'); }],
     '-',
     edit ? ['wide', p.wide ? 'Узкая страница' : 'Широкая страница', () => store.update(id, { wide: !p.wide })] : null,

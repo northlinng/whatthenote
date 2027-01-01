@@ -92,7 +92,9 @@ export const store = {
       const keys = await get(db.transaction('files').objectStore('files').getAllKeys());
       for (const key of keys) {
         const f = await get(db.transaction('files').objectStore('files').get(key));
-        await api(`/api/w/${ws}/files/${key}?name=${encodeURIComponent(f.name)}`, { method: 'PUT', body: f.blob, headers: { 'Content-Type': f.blob.type || 'application/octet-stream' } });
+        try { await api(`/api/w/${ws}/files/${key}?name=${encodeURIComponent(f.name)}`, { method: 'PUT', body: f.blob, headers: { 'Content-Type': f.blob.type || 'application/octet-stream' } }); }
+        // слишком большой файл не должен навсегда стопорить синк всего остального
+        catch (e) { if (e.status !== 413) throw e; dispatchEvent(new CustomEvent('wtn-toobig', { detail: f.name })); }
         db.transaction('files', 'readwrite').objectStore('files').delete(key);
       }
       // отправка
@@ -136,6 +138,12 @@ export const store = {
       this.syncing = false;
       if (this.again) { this.again = false; setTimeout(this.kick, 100); }
     }
+  },
+  /** Дождаться, пока всё локальное уедет на сервер. */
+  async flush() {
+    for (let i = 0; i < 100 && this.syncing; i++) await new Promise((r) => setTimeout(r, 100));
+    await this.sync();
+    if (this.status !== 'ok' || await this.pendingCount()) throw new Error('Нужна сеть, чтобы синхронизироваться');
   },
   async pendingCount() { return this.db ? get(this.db.transaction('outbox').objectStore('outbox').count()) : 0; },
   setStatus(s, msg) { this.status = s; this.statusMsg = msg; dispatchEvent(new Event('wtn-status')); },

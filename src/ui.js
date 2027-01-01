@@ -31,7 +31,7 @@ document.addEventListener('pointerdown', (e) => {
   const i = layers.findLastIndex((l) => l.contains(e.target));
   if (!e.target.closest('.modal-bg')) closePopovers(i + 1);
 }, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (layers.length) closePopovers(layers.length - 1); else dismiss(document.querySelector('.modal-bg:last-of-type')); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (layers.length) closePopovers(layers.length - 1); else dismiss([...document.querySelectorAll('.modal-bg')].at(-1)); } });
 
 export function popover(anchor, content) {
   const depth = anchor instanceof Node ? layers.findIndex((l) => l.contains(anchor)) : -1;

@@ -1,6 +1,7 @@
 // ИИ знает, где он работает, и умеет всё то же, что и человек. Выполняет только по кнопке.
 import { store, api } from './store.js';
 import { setContent, getRaw } from './io.js';
+import { saveVersion } from './history.js';
 import { mdToHtml, headless } from './editor.js';
 import { statusOptions, option, textValue, ROLLUPS, setRelation, pairRelation } from './database.js';
 import { eventsDb } from './templates.js';
@@ -335,6 +336,7 @@ export async function perform(a) {
   }
   if (a.do === 'append' || a.do === 'rewrite_page') {
     const p = need(a.page, 'page');
+    await saveVersion(p.id, 'ai');
     if (a.do === 'rewrite_page') {
       const backup = await duplicate(p.id);
       store.update(backup, { title: `${p.title} (до правки ИИ)`, trashed: Date.now() });

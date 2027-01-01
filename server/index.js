@@ -29,6 +29,8 @@ CREATE INDEX IF NOT EXISTS updates_doc ON updates(ws,doc);
 CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,user TEXT REFERENCES users(id) ON DELETE CASCADE,ws TEXT REFERENCES workspaces(id) ON DELETE CASCADE,title TEXT,updated INT);
 CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY AUTOINCREMENT,chat TEXT REFERENCES chats(id) ON DELETE CASCADE,role TEXT,content TEXT,status TEXT,done TEXT);
 CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat,seq);
+CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY AUTOINCREMENT,ws TEXT REFERENCES workspaces(id) ON DELETE CASCADE,doc TEXT,at INT,user TEXT,label TEXT,hash TEXT,data BLOB,meta TEXT);
+CREATE INDEX IF NOT EXISTS versions_doc ON versions(ws,doc,id);
 CREATE TABLE IF NOT EXISTS files(id TEXT,ws TEXT REFERENCES workspaces(id) ON DELETE CASCADE,type TEXT,name TEXT,PRIMARY KEY(ws,id));`);
 
 // колонки из 2.0: старые базы доезжают сами
@@ -122,6 +124,33 @@ function compact(ws, doc) {
     run('INSERT INTO updates(ws,doc,data) VALUES(?,?,?)', ws, doc, merged);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+// ---- история версий: снимок страницы «как было» до новой порции правок ----
+const VERSION_GAP = +(process.env.VERSION_GAP_MS ?? 600000);
+const VERSION_KEEP = 100;
+function load(ws, doc) {
+  const y = new Y.Doc();
+  for (const r of q('SELECT data FROM updates WHERE ws=? AND doc=? ORDER BY seq', ws, doc)) Y.applyUpdate(y, new Uint8Array(r.data));
+  return y;
+}
+function snapshot(ws, doc, user, label, gap = 0) {
+  if (!doc.startsWith('p:')) return false;
+  const last = one('SELECT at,hash FROM versions WHERE ws=? AND doc=? ORDER BY id DESC LIMIT 1', ws, doc);
+  if (last && gap && Date.now() - last.at < gap) return false;
+  const y = load(ws, doc);
+  const text = y.getXmlFragment('content').toString();
+  if (/^(<paragraph[^>]*><\/paragraph>)?$/.test(text)) return false;
+  const root = load(ws, 'ws');
+  const page = root.getMap('pages').get(doc.slice(2))?.toJSON() || {};
+  const meta = JSON.stringify(Object.fromEntries(Object.entries(page).filter(([k]) => k === 'title' || k === 'icon' || k.startsWith('p:'))));
+  const hash = sha(text + meta);
+  const data = Y.encodeStateAsUpdate(y);
+  y.destroy(); root.destroy();
+  if (last?.hash === hash) return false;
+  run('INSERT INTO versions(ws,doc,at,user,label,hash,data,meta) VALUES(?,?,?,?,?,?,?,?)', ws, doc, Date.now(), user, label, hash, data, meta);
+  run('DELETE FROM versions WHERE ws=? AND doc=? AND id NOT IN (SELECT id FROM versions WHERE ws=? AND doc=? ORDER BY id DESC LIMIT ?)', ws, doc, ws, doc, VERSION_KEEP);
+  return true;
 }
 
 // ---- чаты с ИИ: ответ пишется на сервере, телефон может хоть спать ----
@@ -300,8 +329,9 @@ route('DELETE', '/api/w/:ws/members/:uid', (req, res, ws, uid) => {
   send(res, 200, {});
 });
 route('POST', '/api/w/:ws/push', async (req, res, ws) => {
-  member(auth(req), ws, true); const b = await json(req);
+  const u = auth(req); member(u, ws, true); const b = await json(req);
   if (!Array.isArray(b.updates)) throw new Err(400, 'Нет updates');
+  for (const doc of new Set(b.updates.map((x) => String(x?.doc)))) if (/^p:[\w-]+$/.test(doc)) snapshot(ws, doc, u.id, 'auto', VERSION_GAP);
   const docs = new Set();
   db.exec('BEGIN');
   try {
@@ -331,6 +361,24 @@ route('GET', '/api/w/:ws/events', (req, res, ws) => {
   if (!listeners.has(ws)) listeners.set(ws, new Set());
   listeners.get(ws).add(res);
   req.on('close', () => listeners.get(ws).delete(res));
+});
+route('GET', '/api/w/:ws/versions/:doc', (req, res, ws, doc) => {
+  member(auth(req), ws);
+  send(res, 200, q('SELECT v.id,v.at,v.label,u.name AS user FROM versions v LEFT JOIN users u ON u.id=v.user WHERE v.ws=? AND v.doc=? ORDER BY v.id DESC', ws, doc));
+});
+route('POST', '/api/w/:ws/versions/:doc', async (req, res, ws, doc) => {
+  const u = auth(req); member(u, ws, true); const b = await json(req);
+  send(res, 200, { saved: snapshot(ws, doc, u.id, ['ai', 'restore', 'manual'].includes(b.label) ? b.label : 'manual') });
+});
+route('GET', '/api/w/:ws/version/:id', (req, res, ws, vid) => {
+  member(auth(req), ws);
+  const v = one('SELECT data,meta FROM versions WHERE ws=? AND id=?', ws, +vid);
+  if (!v) throw new Err(404, 'Нет такой версии');
+  send(res, 200, { u: Buffer.from(v.data).toString('base64'), meta: parse(v.meta) });
+});
+route('GET', '/api/w/:ws/files', (req, res, ws) => {
+  member(auth(req), ws);
+  send(res, 200, q('SELECT id FROM files WHERE ws=?', ws).map((f) => ({ id: f.id, size: fs.statSync(path.join(DATA, 'files', ws, f.id), { throwIfNoEntry: false })?.size || 0 })));
 });
 route('PUT', '/api/w/:ws/files/:id', async (req, res, ws, fid, url) => {
   member(auth(req), ws, true);

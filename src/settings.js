@@ -1,3 +1,4 @@
+import { offline, offlineOn, setOffline, warm } from './offline.js';
 // Настройки: разделы слева (на телефоне — список, как в iOS), профиль с аватаркой и карточкой.
 import { store, api } from './store.js';
 import { h, menu, modal, toast, ask, confirmBox, emojiPicker, pickFile, form } from './ui.js';
@@ -139,10 +140,25 @@ async function ai(body) {
   } catch { box.replaceChildren(h('h3', {}, 'Подключение'), h('p.muted', {}, 'Нужна сеть')); }
 }
 
+function offlineCard() {
+  const status = h('p.muted', {});
+  const button = h('button.btn', { onclick: () => { setOffline(!offlineOn()); paint(); } });
+  const paint = () => {
+    button.textContent = offlineOn() ? 'Выключить на этом устройстве' : 'Включить';
+    status.textContent = !offlineOn() ? 'Без сети откроются только те файлы, что ты уже смотрел.'
+      : `Все картинки и вложения скачиваются заранее. Сейчас на устройстве ${offline.have} из ${offline.total}, всего ${(offline.bytes / 1048576).toFixed(1)} МБ.`;
+  };
+  const live = () => (button.isConnected ? paint() : removeEventListener('wtn-offline', live));
+  addEventListener('wtn-offline', live);
+  paint(); warm(true);
+  return card('Офлайн', status, button);
+}
+
 function data(body) {
   body.append(
     card('Импорт', h('p.muted', {}, 'Markdown, HTML, TXT, CSV, ZIP (экспорт Notion «Markdown & CSV») и бэкап .json. Файлы можно просто перетащить в окно.'),
       h('button.btn.primary', { onclick: () => guard(async () => { const files = await pickFile('.md,.markdown,.txt,.html,.htm,.csv,.zip,.json', true); toast('Импортирую…'); toast(`Импортировано: ${await importFiles(files)}`); app.paintSidebar(); }) }, 'Выбрать файлы')),
+    offlineCard(),
     card('Экспорт', h('p.muted', {}, 'Твои данные — твои. Забирай когда хочешь.'), h('div.row', {}, h('button.btn', { onclick: () => guard(exportZip) }, 'Markdown + CSV (.zip)'), h('button.btn', { onclick: () => guard(exportBackup) }, 'Полный бэкап (.json)'))));
 }
 

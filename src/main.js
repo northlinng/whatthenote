@@ -12,6 +12,7 @@ import { applyLook, adoptPrefs, setPrefs, prefs, wallLayer, logo, avatar } from 
 import { TEMPLATES, eventsDb, welcome } from './templates.js';
 import { importFiles } from './io.js';
 import { pageMenu } from './pageops.js';
+import './offline.js';
 import { initNative } from './native.js';
 import { searchBox } from './search.js';
 import { home } from './home.js';
@@ -158,6 +159,7 @@ function paintStatus() {
   document.body.classList.toggle('offline', store.status === 'offline');
 }
 addEventListener('wtn-status', paintStatus);
+addEventListener('wtn-toobig', (e) => toast(`«${e.detail}» слишком большой для сервера и не загружен`));
 addEventListener('wtn-logout', () => { if (app.me) { app.me = null; store.close(); teardown(); shellOff?.(); authScreen(); } });
 
 async function logout() {

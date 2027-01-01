@@ -11,6 +11,14 @@ self.addEventListener('fetch', (e) => {
     const key = url.pathname + url.search;
     e.respondWith(caches.open('wtn-files').then(async (c) => {
       const hit = await c.match(key);
+      const range = /^bytes=(\d*)-(\d*)$/.exec(e.request.headers.get('range') || '');
+      // видео и аудио просят кусками — без этого из кэша они офлайн не играют
+      if (hit && range && (range[1] || range[2])) {
+        const blob = await hit.blob();
+        const from = range[1] ? +range[1] : Math.max(0, blob.size - +range[2]);
+        const to = Math.min(range[1] && range[2] ? +range[2] : blob.size - 1, blob.size - 1);
+        return new Response(blob.slice(from, to + 1), { status: 206, headers: { 'Content-Type': hit.headers.get('content-type') || '', 'Content-Range': `bytes ${from}-${to}/${blob.size}`, 'Content-Length': String(to - from + 1), 'Accept-Ranges': 'bytes' } });
+      }
       if (hit) return hit;
       const res = await fetch(e.request);
       // частичные ответы (видео) в кэш не кладутся
