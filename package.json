@@ -1,6 +1,6 @@
 {
   "name": "whatthenote",
-  "version": "2.9.0",
+  "version": "3.0.0",
   "description": "masterplan — self-hosted offline-first рабочее пространство",
   "main": "server/index.js",
   "scripts": {

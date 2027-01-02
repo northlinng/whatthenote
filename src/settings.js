@@ -133,7 +133,7 @@ async function ai(body) {
     const list = h('datalist', { id: 'models' });
     const url = app.me.user.admin ? h('input.field', { placeholder: 'Base URL для своего, напр. http://localhost:11434/v1', value: s.baseUrl || '' }) : null;
     const save = () => api('/api/ai/settings', { method: 'POST', json: { provider: provider.value, model: model.value.trim(), apiKey: key.value.trim(), baseUrl: url?.value.trim() } });
-    box.replaceChildren(h('h3', {}, 'Подключение'), h('p.muted', {}, s.serverDefault ? 'На сервере есть общий ключ; свой ниже перебьёт его.' : 'Вставь свой ключ — он хранится на твоём сервере и в браузер не возвращается.'),
+    box.replaceChildren(h('h3', {}, 'Подключение'), h('p.muted', {}, s.serverDefault ? 'На сервере есть общий ключ; свой ниже перебьёт его.' : 'Вставь свой ключ — он хранится на сервере и в браузер не возвращается.'),
       field('Провайдер', provider), field('Ключ', key), field('Модель', model), list, url ? field('Base URL', url) : '',
       h('div.row', {}, h('button.btn.primary', { onclick: () => guard(async () => { await save(); toast('Сохранено'); }) }, 'Сохранить'),
         h('button.btn', { onclick: () => guard(async () => { await save(); const ids = await api('/api/ai/models'); list.replaceChildren(...ids.map((id) => h('option', { value: id }))); menu(model, ids.slice(0, 80).map((id) => ['chevron', id, () => { model.value = id; }])); }) }, 'Список моделей')));

@@ -594,10 +594,8 @@ function serveSite(res, page) {
   const file = path.join(ROOT, 'dist', 'about', `${page}.html`);
   if (!fs.existsSync(file)) throw new Err(404, 'Не найдено');
   const app = /^(https?:\/\/[\w.:-]+\/?|\/)$/.test(process.env.APP_URL || '') ? process.env.APP_URL : '/';
-  const mail = process.env.CONTACT_EMAIL || '';
-  const contact = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(mail) ? `Почта: <a href="mailto:${mail}">${mail}</a>` : '';
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" });
-  res.end(fs.readFileSync(file, 'utf8').replaceAll('__APP__', app).replaceAll('__CONTACT__', contact));
+  res.end(fs.readFileSync(file, 'utf8').replaceAll('__APP__', app));
 }
 function serveStatic(res, pathname) {
   const dir = path.join(ROOT, 'dist');
