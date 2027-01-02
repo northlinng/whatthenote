@@ -108,7 +108,7 @@ try {
 
   const phone = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined });
   const b = await phone.newPage(); watch(b, 'phone');
-  await b.goto(base); await b.waitForSelector('.auth-card'); if (await b.locator('[name=name]').count()) await b.click('.auth-card .link');
+  await b.goto(base); await b.waitForSelector('.auth-card'); if (await b.locator('[name=name]').count()) await b.click('.auth-tabs >> text=Вход');
   await b.fill('[name=email]', 'n@example.com'); await b.fill('[name=password]', 'password123'); await b.click('text=Войти'); await b.waitForSelector('.home');
   await b.goto(a.url()); await b.waitForSelector('table.db'); await shot(b, 'dbp-table');
   for (const [tab, sel, n] of [['Таймлайн', '.tl-bar', 'timeline'], ['Диаграмма', '.chart', 'chart'], ['По проектам', '.group-head', 'groups']]) {

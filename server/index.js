@@ -339,6 +339,26 @@ route('POST', '/api/me/logout-others', (req, res) => {
   run('DELETE FROM sessions WHERE user=? AND token<>?', u.id, sha(token(req)));
   send(res, 200, {});
 });
+route('POST', '/api/me/delete', async (req, res) => {
+  const u = auth(req); throttle(req); const b = await json(req);
+  if (!checkPass(String(b.password || ''), u.pass)) throw new Err(403, 'Пароль не подошёл');
+  const gone = [];
+  db.exec('BEGIN');
+  try {
+    for (const { ws, role } of q('SELECT ws,role FROM members WHERE user=?', u.id)) {
+      const others = q('SELECT user,role FROM members WHERE ws=? AND user<>?', ws, u.id);
+      // личный воркспейс удаляется целиком, общий остаётся людям и получает нового владельца
+      if (!others.length) { run('DELETE FROM workspaces WHERE id=?', ws); gone.push(ws); }
+      else if (role === 'owner' && !others.some((o) => o.role === 'owner')) run('UPDATE members SET role=? WHERE ws=? AND user=?', 'owner', ws, (others.find((o) => o.role === 'editor') || others[0]).user);
+    }
+    run("UPDATE versions SET user='' WHERE user=? OR user=?", u.id, u.name);
+    run('DELETE FROM users WHERE id=?', u.id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  for (const ws of gone) fs.rmSync(path.join(DATA, 'files', ws), { recursive: true, force: true });
+  fs.rmSync(path.join(DATA, 'users', u.id), { recursive: true, force: true });
+  send(res, 200, {}, { 'Set-Cookie': cookie('', 0) });
+});
 const userFile = (uid, kind) => path.join(DATA, 'users', uid, kind);
 for (const [kind, max] of [['avatar', 5], ['wallpaper', 15]]) {
   route('PUT', `/api/me/${kind}`, async (req, res) => {

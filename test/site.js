@@ -52,6 +52,7 @@ try {
     await to('.device', 0.5); await p.click('.switch'); await p.waitForSelector('.device li.waiting'); await p.waitForTimeout(700); await p.screenshot({ path: `${shots}/${name}-offline.png` });
     await p.click('.switch'); assert.equal(await p.textContent('.state'), 'Синхронизировано');
     await to('.phones', 0.5); await p.screenshot({ path: `${shots}/${name}-phones.png` });
+    if (name !== 'desktop') { await p.click('.menu summary'); await p.waitForTimeout(600); await p.screenshot({ path: `${shots}/${name}-menu.png` }); await p.click('.menu summary'); }
     await to('.typed', 0.5); await p.waitForTimeout(1800); await p.screenshot({ path: `${shots}/${name}-last.png` });
     await fits('после прокрутки');
     await p.goto(`${base}/about/privacy`); await p.screenshot({ path: `${shots}/${name}-privacy.png` });

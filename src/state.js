@@ -5,7 +5,7 @@ import { rawValue } from './database.js';
 import { ymd } from './calendar.js';
 
 /** me и ws заполняет main; openWorkspace, route и logout тоже приходят оттуда. */
-export const app = { me: null, ws: null, openWorkspace: null, route: null, logout: null, paintSidebar: null, palette: null };
+export const app = { me: null, ws: null, openWorkspace: null, route: null, logout: null, wipe: null, paintSidebar: null, palette: null };
 
 export const local = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },

@@ -79,7 +79,19 @@ function security(body) {
     h('button.btn.primary', {}, 'Сменить пароль')));
   body.append(f, card('Сеансы', h('p.muted', {}, 'Забыл выйти на чужом компе? Выкинь всех, кроме этого устройства.'),
     h('div.row', {}, h('button.btn', { onclick: () => guard(async () => { await api('/api/me/logout-others', { method: 'POST' }); toast('Остальные устройства разлогинены'); }) }, 'Выйти на других устройствах'),
-      h('button.btn.danger', { onclick: () => app.logout() }, 'Выйти здесь'))));
+      h('button.btn.danger', { onclick: () => app.logout() }, 'Выйти здесь'))), removeAccount());
+}
+
+function removeAccount() {
+  const f = h('form', { onsubmit: (e) => { e.preventDefault(); guard(async () => {
+    if (!await confirmBox('Удалить аккаунт насовсем? Личные воркспейсы, страницы, файлы и чаты пропадут без возможности вернуть.', 'Удалить')) return;
+    await api('/api/me/delete', { method: 'POST', json: values(f) });
+    await app.wipe();
+    toast('Аккаунт удалён');
+  }); } },
+  field('Пароль', input('password', '', { type: 'password', required: true, autocomplete: 'current-password' })),
+  h('button.btn.danger', {}, 'Удалить аккаунт'));
+  return card('Удаление аккаунта', h('p.muted', {}, 'Всё личное удаляется сразу и навсегда. Общие воркспейсы останутся участникам. Сначала забери, что нужно, в разделе «Данные».'), f);
 }
 
 function look(body, redraw) {

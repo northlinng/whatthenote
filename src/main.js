@@ -75,19 +75,34 @@ async function authScreen() {
   const cfg = await api('/api/config').catch(() => ({}));
   let register = cfg.empty || location.hash.startsWith('#/invite/');
   const draw = () => {
-    const f = (n, type, placeholder, extra = {}) => h('input.field', { name: n, type, placeholder, required: true, ...extra });
-    root.replaceChildren(h('div.auth', {}, wallLayer(), h('div.auth-card', {}, logo(), h('p.slogan', {}, 'Say it loud and type it proud today!'),
-      h('form', { onsubmit: (e) => { e.preventDefault(); guard(async () => {
-        const data = Object.fromEntries(new FormData(e.target));
-        app.me = await api(register ? '/api/register' : '/api/login', { method: 'POST', json: data });
-        local.set('wtn-me', app.me); if (!location.search) location.hash = '#/home'; await boot();
-      }); } },
-      register ? f('name', 'text', 'Как тебя звать', { autocomplete: 'name' }) : null,
-      f('email', register ? 'email' : 'text', register ? 'Email' : 'Email или юзернейм', { autocomplete: 'username', autocapitalize: 'off' }),
-      f('password', 'password', 'Пароль (от 8 символов)', { autocomplete: register ? 'new-password' : 'current-password', minLength: register ? 8 : 1 }),
-      register && !cfg.empty ? h('input.field', { name: 'invite', placeholder: 'Инвайт-код', value: location.hash.split('/invite/')[1] || '', required: cfg.registration !== 'open' }) : null,
-      h('button.btn.primary.wide', {}, register ? 'Создать аккаунт' : 'Войти')),
-      h('button.link', { onclick: () => { register = !register; draw(); } }, register ? 'Уже есть аккаунт' : 'Регистрация'), h('a.link', { href: '/about' }, 'Что такое masterplan'))));
+    // поле с всплывающей подписью
+    const f = (n, type, label, extra = {}) => h('label.auth-field', {}, h('input', { name: n, type, placeholder: ' ', required: true, ...extra }), h('span', {}, label));
+    const pass = f('password', 'password', register ? 'Пароль, от 8 символов' : 'Пароль', { autocomplete: register ? 'new-password' : 'current-password', minLength: register ? 8 : 1 });
+    const secret = pass.querySelector('input');
+    const eye = h('button.auth-eye', { type: 'button', onclick: () => { const show = secret.type === 'password'; secret.type = show ? 'text' : 'password'; eye.textContent = show ? 'Скрыть' : 'Показать'; } }, 'Показать');
+    pass.append(eye);
+    const meter = register ? h('div.auth-meter', {}, h('i')) : null;
+    if (meter) secret.addEventListener('input', () => {
+      const v = secret.value;
+      meter.dataset.level = !v ? 0 : v.length < 8 ? 1 : (v.length >= 12) + /\d/.test(v) + /[^\p{L}\d]/u.test(v) >= 2 ? 3 : 2;
+    });
+    const tab = (value, label) => h('button', { type: 'button', class: register === value ? 'on' : '', onclick: () => { if (register !== value) { register = value; draw(); } } }, label);
+    root.replaceChildren(h('div.auth.split', {}, wallLayer(),
+      h('aside.auth-side', {}, h('h2', {}, 'Место, где мысли не теряются'), h('ul', {}, ['Заметки, базы и календарь', 'Помощник, который знает, где что лежит', 'Работает без сети на всех устройствах'].map((t) => h('li', {}, t))), h('p', {}, 'Say it loud and type it proud today!')),
+      h('div.auth-card', {}, logo(), h('h1', {}, register ? 'Заведи своё место' : 'С возвращением'),
+        h('div.auth-tabs', {}, tab(false, 'Вход'), tab(true, 'Регистрация')),
+        h('form', { onsubmit: (e) => { e.preventDefault(); guard(async () => {
+          const data = Object.fromEntries(new FormData(e.target));
+          app.me = await api(register ? '/api/register' : '/api/login', { method: 'POST', json: data });
+          local.set('wtn-me', app.me); if (!location.search) location.hash = '#/home'; await boot();
+        }); } },
+        register ? f('name', 'text', 'Как тебя звать', { autocomplete: 'name' }) : null,
+        f('email', register ? 'email' : 'text', register ? 'Email' : 'Email или юзернейм', { autocomplete: 'username', autocapitalize: 'off' }),
+        pass, meter,
+        register && !cfg.empty ? f('invite', 'text', cfg.registration === 'open' ? 'Инвайт-код, если есть' : 'Инвайт-код', { value: location.hash.split('/invite/')[1] || '', required: cfg.registration !== 'open' }) : null,
+        h('button.btn.primary.wide', {}, register ? 'Создать аккаунт' : 'Войти')),
+        register ? h('p.auth-legal', {}, 'Создавая аккаунт, ты принимаешь ', h('a', { href: '/about/terms' }, 'условия'), ' и ', h('a', { href: '/about/privacy' }, 'политику конфиденциальности'), '.') : null,
+        h('a.link', { href: '/about' }, 'Что такое masterplan'))));
   };
   draw();
 }
@@ -167,6 +182,11 @@ async function logout() {
   await store.sync();
   if (await store.pendingCount() && !await confirmBox('Есть несинхронизированные правки, они пропадут. Всё равно выйти?', 'Выйти')) return;
   await api('/api/logout', { method: 'POST' }).catch(() => {});
+  await wipe();
+}
+
+/** Стираем всё, что лежало на устройстве, и возвращаемся ко входу. */
+async function wipe() {
   const wss = app.me.workspaces; const uidMe = app.me.user.id;
   store.close(); teardown(); shellOff?.();
   wss.forEach((w) => indexedDB.deleteDatabase(`wtn-${uidMe}-${w.id}`));
@@ -220,7 +240,7 @@ async function route() {
   await (views[view] || views.home)();
 }
 addEventListener('hashchange', route);
-Object.assign(app, { openWorkspace, route, logout, paintSidebar, newWorkspace, joinWorkspace });
+Object.assign(app, { openWorkspace, route, logout, wipe, paintSidebar, newWorkspace, joinWorkspace });
 
 function search() {
   crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('search'), 'Поиск')));

@@ -143,6 +143,10 @@ if (toggle) {
   });
 }
 
+// меню на телефоне закрывается после выбора
+const menu = $('.menu');
+if (menu) menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
+
 // последняя строчка печатается сама
 const typed = $('.typed');
 if (typed && !still) {

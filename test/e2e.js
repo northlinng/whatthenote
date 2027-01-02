@@ -62,7 +62,7 @@ try {
   const phone = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined });
   const b = await phone.newPage(); watch(b, 'phone');
   await b.goto(base);
-  await b.click('text=Уже есть аккаунт').catch(() => {});
+  await b.click('.auth-tabs >> text=Вход').catch(() => {});
   if (await b.locator('[name=name]').count()) await b.click('.link');
   await b.fill('[name=email]', 'n@example.com'); await b.fill('[name=password]', 'password123'); await b.click('text=Войти');
   await b.waitForSelector('.home'); await b.waitForSelector('.recent-card:has-text("Тестовая")'); step('второе устройство получило данные');

@@ -85,6 +85,7 @@ details p{color:var(--muted);padding-bottom:20px}
 .mark p{font-style:italic;color:var(--muted);max-width:14em}
 .copy{margin-top:48px;color:var(--muted);font-size:13px}
 
+.menu{display:none}
 /* движение */
 .bar::after{content:'';position:absolute;left:0;bottom:-1px;height:2px;width:calc(var(--read,0) * 100%);background:var(--ink)}
 .rise span{display:inline-block}
@@ -202,6 +203,25 @@ main>section.night+section{padding-top:128px}
   main>section+section{padding-top:88px}
   .card{padding:24px 24px 0}
   .hero{padding-top:52px}.hero .window{margin-top:40px;margin-inline:-10px}
+}
+@media(max-width:860px){
+  .menu{display:block}
+  .menu summary{width:40px;height:40px;padding:0;justify-content:center;align-items:center}
+  .menu summary::after,.menu[open] summary::after{content:none}
+  .menu summary i,.menu summary i::before,.menu summary i::after{display:block;width:20px;height:2px;border-radius:2px;background:var(--ink);transition:.25s}
+  .menu summary i{position:relative}.menu summary i::before,.menu summary i::after{content:'';position:absolute;left:0;top:-6px}.menu summary i::after{top:6px}
+  .menu[open] summary i{background:none}.menu[open] summary i::before{top:0;rotate:45deg}.menu[open] summary i::after{top:0;rotate:-45deg}
+  .bar details.menu{border:0}
+  .menu div{position:absolute;left:0;right:0;top:100%;background:#fff;border-bottom:1px solid var(--rule);box-shadow:0 30px 40px -30px #0006;padding:8px 24px 18px;animation:rise .25s both}
+  .menu a{display:block;padding:12px 0;font-size:20px;text-decoration:none;border-bottom:1px solid var(--rule)}.menu a:last-child{border:0}
+  .bar .wrap{gap:12px}.brand{margin-right:auto}.brand img{width:118px}
+}
+@media(max-width:600px){
+  h1{font-size:clamp(40px,12vw,64px)}
+  .hero .actions{flex-direction:column;align-items:stretch;max-width:320px;margin-inline:auto}
+  .hero .window{width:min(280px,78%);margin-inline:auto}.hero .window img{border-radius:32px}
+  .phones{justify-content:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;gap:16px;margin-inline:-24px;padding:0 13vw 48px;scrollbar-width:none}
+  .phones .phone,.phones .phone:nth-child(2){flex:none;width:74vw;translate:none;margin-top:0;scroll-snap-align:center}
 }
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}

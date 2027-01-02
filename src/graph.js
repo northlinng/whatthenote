@@ -3,6 +3,7 @@ import { store } from './store.js';
 import { h } from './ui.js';
 import { icon } from './icons.js';
 import { app, local, go, name } from './state.js';
+import { treeLayout } from './tree.js';
 
 /** id страниц, на которые ссылается текст. */
 export async function linksOf(id) {
@@ -44,11 +45,15 @@ const spots = new Map(); // положения живут между заход�
 export function graphScreen(main, crumbs, cleanup, focus) {
   crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('graph'), 'Граф')));
   let rows = !!local.get('wtn-graph-rows');
+  let tree = local.get('wtn-graph-mode') !== 'web';
   const canvas = h('canvas');
   const toggle = h('button.chip', { onclick: () => { rows = !rows; local.set('wtn-graph-rows', rows); load(); } }, 'Записи баз');
   const count = h('span.chip.quiet');
+  const modes = [['Структура', true], ['Паутина', false]].map(([label, value]) => h('button.chip', { onclick: () => {
+    tree = value; local.set('wtn-graph-mode', tree ? 'tree' : 'web'); auto = true; heat = 1; arrange(); wake();
+  } }, label));
   const card = h('div.graph-card');
-  const box = h('div.graph', {}, canvas, h('div.graph-bar', {}, toggle, count), card);
+  const box = h('div.graph', {}, canvas, h('div.graph-bar', {}, h('div.graph-modes', {}, ...modes), toggle, count), card);
   main.append(box);
   const g = canvas.getContext('2d');
   let nodes = []; let edges = []; let heat = 1; let alive = true; let frame = 0;
@@ -56,8 +61,21 @@ export function graphScreen(main, crumbs, cleanup, focus) {
   let width = 0; let height = 0; let hover = null; let picked = null; let colors = {};
   const pointers = new Map(); let gesture = null;
   let auto = !focus; // пока граф никто не трогал, сам подгоняем его под экран
+  const short = (n) => { const t = name(n.p); return t.length > 22 ? `${t.slice(0, 21)}…` : t; };
+  const measure = (n) => { g.font = `13px ${colors.font || 'sans-serif'}`; n.label = g.measureText(short(n)).width; return n.label + 24; };
+  function arrange() {
+    modes.forEach((b, i) => b.classList.toggle('on', tree === !i));
+    if (tree) treeLayout(nodes, measure);
+  }
   function fit() {
     if (!nodes.length || !width) return;
+    if (tree) {
+      const r = Math.max(...nodes.map((n) => n.tx + n.label + 16)); const b = Math.max(...nodes.map((n) => n.ty));
+      // по ширине влезаем целиком, высокое дерево читается сверху и листается
+      view.k = Math.max(0.55, Math.min(1.2, (width - 40) / (r + 12), (height - 200) / (b + 40) < 0.8 ? 1.2 : (height - 200) / (b + 40)));
+      view.x = -r / 2; view.y = (b + 20) * view.k < height - 160 ? -b / 2 : -(height / 2 - 100) / view.k;
+      return;
+    }
     const xs = nodes.map((n) => n.x); const ys = nodes.map((n) => n.y);
     const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     view.k = Math.max(0.15, Math.min(1.4, (width - 90) / (r - l || 1), (height - 220) / (b - t || 1)));
@@ -86,13 +104,21 @@ export function graphScreen(main, crumbs, cleanup, focus) {
     for (const [a, b] of edges) { a.near.add(b); b.near.add(a); }
     count.textContent = `Точек: ${nodes.length}, связей: ${edges.length}`;
     heat = 1;
+    arrange();
+    if (tree) for (const n of nodes) if (!old.has(n.p.id)) { n.x = n.tx; n.y = n.ty; }
+    if (auto) fit();
     const target = focus && byId.get(focus);
     select(picked ? byId.get(picked.p.id) || null : target || null);
-    if (target) { view.x = -target.x; view.y = -target.y; view.k = 1.3; }
+    if (target) { view.x = -(tree ? target.tx : target.x); view.y = -(tree ? target.ty : target.y); view.k = 1.3; }
   }
 
   // пружины по связям, отталкивание всех от всех, лёгкая тяга к центру
   function tick() {
+    if (tree) {
+      for (const n of nodes) { n.x += (n.tx - n.x) * 0.22; n.y += (n.ty - n.y) * 0.22; }
+      heat *= 0.93;
+      return;
+    }
     for (let i = 0; i < nodes.length; i++) {
       const a = nodes[i];
       for (let j = i + 1; j < nodes.length; j++) {
@@ -118,7 +144,7 @@ export function graphScreen(main, crumbs, cleanup, focus) {
     heat *= 0.985;
   }
   // при отдалении точки не превращаются в пыль
-  const radius = (n) => (4.5 + Math.min(9, Math.sqrt(n.near.size) * 2.2)) * Math.max(1, 0.85 / view.k);
+  const radius = (n) => tree ? 5 : (4.5 + Math.min(9, Math.sqrt(n.near.size) * 2.2)) * Math.max(1, 0.85 / view.k);
   function draw() {
     const dpr = devicePixelRatio || 1;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -127,19 +153,40 @@ export function graphScreen(main, crumbs, cleanup, focus) {
     const on = hover || picked;
     const lit = (n) => !on || n === on || on.near.has(n);
     g.lineWidth = 1 / view.k;
-    for (const [a, b] of edges) {
+    const line = (a, b) => { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); };
+    if (tree) {
+      // ветки вложенности видно всегда, ссылки — только у выбранной страницы
+      for (const n of nodes) {
+        if (!n.up) continue;
+        const strong = on && (n === on || n.up === on);
+        const from = n.up.x + n.up.label + 18; const mid = (from + n.x - 8) / 2;
+        g.strokeStyle = strong ? colors.accent : colors.text; g.globalAlpha = strong ? 0.8 : on ? 0.07 : 0.22;
+        g.beginPath(); g.moveTo(from, n.up.y); g.bezierCurveTo(mid, n.up.y, mid, n.y, n.x - 8, n.y); g.stroke();
+      }
+      if (on) {
+        g.setLineDash([5 / view.k, 5 / view.k]); g.strokeStyle = colors.accent; g.globalAlpha = 0.7;
+        for (const other of on.near) {
+          if (other === on.up || other.up === on) continue;
+          const bend = Math.min(on.x, other.x) - 36;
+          g.beginPath(); g.moveTo(on.x, on.y); g.quadraticCurveTo(bend, (on.y + other.y) / 2, other.x, other.y); g.stroke();
+        }
+        g.setLineDash([]);
+      }
+    } else for (const [a, b] of edges) {
       const strong = on && (a === on || b === on);
       g.strokeStyle = strong ? colors.accent : colors.text; g.globalAlpha = strong ? 0.75 : on ? 0.06 : 0.18;
-      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+      line(a, b);
     }
-    g.textAlign = 'center'; g.textBaseline = 'top';
-    g.font = `${12 / view.k}px ${colors.font}`;
+    g.textAlign = tree ? 'left' : 'center'; g.textBaseline = tree ? 'middle' : 'top';
+    g.font = `${tree ? 13 : 12 / view.k}px ${colors.font}`;
     for (const n of nodes) {
       const r = radius(n);
       g.globalAlpha = lit(n) ? 1 : 0.2;
       g.fillStyle = n === on ? colors.accent : n.p.type === 'database' ? colors.muted : colors.text;
       g.beginPath(); g.arc(n.x, n.y, r, 0, Math.PI * 2); g.fill();
-      if ((on && lit(n)) || view.k > 0.75 || nodes.length <= 40 || n.near.size > 4) { g.fillStyle = colors.text; g.globalAlpha = lit(n) ? 0.85 : 0.15; g.fillText(name(n.p).slice(0, view.k < 0.75 ? 16 : 32), n.x, n.y + r + 4 / view.k); }
+      g.fillStyle = colors.text; g.globalAlpha = lit(n) ? 0.85 : 0.2;
+      if (tree) g.fillText(short(n), n.x + r + 7, n.y);
+      else if ((on && lit(n)) || view.k > 0.75 || n.near.size > 4) g.fillText(name(n.p).slice(0, view.k < 0.75 ? 16 : 32), n.x, n.y + r + 4 / view.k);
     }
     g.globalAlpha = 1;
   }
@@ -161,7 +208,7 @@ export function graphScreen(main, crumbs, cleanup, focus) {
   };
 
   const world = (e) => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left - width / 2) / view.k - view.x, y: (e.clientY - r.top - height / 2) / view.k - view.y }; };
-  const at = (e) => { const p = world(e); return [...nodes].reverse().find((n) => Math.hypot(n.x - p.x, n.y - p.y) < radius(n) + 9 / view.k) || null; };
+  const at = (e) => { const p = world(e); return [...nodes].reverse().find((n) => (tree ? p.x > n.x - 12 && p.x < n.x + n.label + 20 && Math.abs(p.y - n.y) < 17 : Math.hypot(n.x - p.x, n.y - p.y) < radius(n) + 9 / view.k)) || null; };
   const zoom = (factor, e) => {
     const before = world(e);
     view.k = Math.max(0.15, Math.min(4, view.k * factor));
@@ -182,7 +229,7 @@ export function graphScreen(main, crumbs, cleanup, focus) {
     const dx = e.clientX - gesture.x; const dy = e.clientY - gesture.y;
     if (!gesture.moved && Math.hypot(dx, dy) < 5) return;
     gesture.moved = true; gesture.x = e.clientX; gesture.y = e.clientY;
-    if (gesture.node) { gesture.node.x += dx / view.k; gesture.node.y += dy / view.k; heat = Math.max(heat, 0.35); } else { view.x += dx / view.k; view.y += dy / view.k; }
+    if (gesture.node && !tree) { gesture.node.x += dx / view.k; gesture.node.y += dy / view.k; heat = Math.max(heat, 0.35); } else { view.x += dx / view.k; view.y += dy / view.k; }
     wake();
   };
   canvas.onpointerup = canvas.onpointercancel = (e) => {

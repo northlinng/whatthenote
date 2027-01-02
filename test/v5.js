@@ -60,6 +60,8 @@ try {
   const edges = await a.evaluate(async () => { for (let i = 0; i < 50; i++) await new Promise((r) => requestAnimationFrame(r)); return null; });
   await a.waitForTimeout(2500);
   await a.screenshot({ path: `${shots}/graph.png` });
+  // в структуре у каждой страницы своя строка — подписи не накладываются
+  await a.click('.graph-modes >> text=Паутина'); await a.waitForTimeout(800); await a.click('.graph-modes >> text=Структура'); await a.waitForTimeout(1500);
   assert.match(await a.textContent('.graph-bar .quiet'), /связей: [1-9]/);
   await a.goto(`${base}/#/graph/${linux}`); await a.waitForSelector('.graph-card.on:has-text("Линукс")');
   assert.match(await a.textContent('.graph-card'), /Связей: 1/);
@@ -103,7 +105,7 @@ try {
   const phone = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
   const b = await phone.newPage(); watch(b);
   await b.goto(base); await b.waitForSelector('.auth-card');
-  if (await b.locator('[name=name]').count()) await b.click('.auth-card .link');
+  if (await b.locator('[name=name]').count()) await b.click('.auth-tabs >> text=Вход');
   await b.fill('[name=email]', 'n@example.com'); await b.fill('[name=password]', 'password123'); await b.keyboard.press('Enter');
   await b.waitForSelector('.home');
   await b.goto(`${base}/#/p/${vps}`); await b.waitForSelector('.here');

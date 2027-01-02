@@ -1,12 +1,12 @@
 {
   "name": "whatthenote",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "masterplan — self-hosted offline-first рабочее пространство",
   "main": "server/index.js",
   "scripts": {
     "build": "node scripts/build.js",
     "start": "node server/index.js",
-    "test": "npm run build && node test/formula.js && node test/richmd.js && node test/e2e.js && node test/editor.js && node test/v2.js && node test/db.js && node test/v3.js && node test/web.js && node test/v4.js && node test/v5.js && node test/site.js"
+    "test": "npm run build && node test/formula.js && node test/richmd.js && node test/e2e.js && node test/editor.js && node test/v2.js && node test/db.js && node test/v3.js && node test/web.js && node test/v4.js && node test/v5.js && node test/site.js && node test/account.js"
   },
   "repository": {
     "type": "git",

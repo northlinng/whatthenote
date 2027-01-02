@@ -105,8 +105,8 @@ try {
   // телефон: долгое нажатие тащит, обычный свайп — нет; подпись переносится
   const phone = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
   const b = await phone.newPage(); watch(b);
-  await b.goto(base); await b.waitForSelector('.auth-card'); await b.click('.auth-card .link'); await b.click('.auth-card .link').catch(() => {});
-  if (await b.locator('[name=name]').count()) await b.click('.auth-card .link');
+  await b.goto(base); await b.waitForSelector('.auth-card'); await b.click('.auth-tabs >> text=Вход'); await b.click('.auth-tabs >> text=Вход').catch(() => {});
+  if (await b.locator('[name=name]').count()) await b.click('.auth-tabs >> text=Вход');
   await b.fill('[name=email]', 'n@example.com'); await b.fill('[name=password]', 'password123'); await b.keyboard.press('Enter');
   await b.waitForSelector('.home');
   await b.goto(`${base}/#/calendar`); await b.waitForSelector('.cal');
