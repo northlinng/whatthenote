@@ -122,6 +122,8 @@ try {
   await b.goto(`${base}/#/home`); await b.waitForSelector('.home'); await b.click('.burger'); await b.waitForTimeout(600); await shot(b, 'phone-drawer');
   const cdp = await phone.newCDPSession(b);
   const prow = (t) => b.locator('.tree .nav-item', { hasText: t }).first();
+  // цель должна быть не у самого края списка, иначе под пальцем включится автопрокрутка
+  await b.locator('.nav-scroll').evaluate((e) => { e.scrollTop = e.scrollHeight; });
   const s1 = await prow('Задачи проектов').boundingBox(); const t1 = await prow('Дневник').boundingBox();
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   await touch('touchStart', s1.x + 70, s1.y + 15); await b.waitForTimeout(550);

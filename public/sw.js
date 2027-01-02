@@ -6,6 +6,8 @@ self.addEventListener('notificationclick', (e) => { e.notification.close(); e.wa
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  // сайт-книга живёт своей жизнью: не подсовываем вместо него оболочку приложения
+  if (url.pathname === '/about' || url.pathname.startsWith('/about/')) return;
   // /f/ — вложения, /u/ — аватарки и обои (у них версия в ?v=)
   if (url.pathname.startsWith('/f/') || url.pathname.startsWith('/u/')) {
     const key = url.pathname + url.search;

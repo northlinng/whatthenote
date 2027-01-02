@@ -93,7 +93,7 @@ try {
   await a.mouse.move(grip.x + 9, grip.y + 11); await a.mouse.down(); await a.mouse.move(grip.x + 9, last.y + last.height - 4, { steps: 8 }); await a.waitForTimeout(100); await a.mouse.up();
   assert.deepEqual(await rowText(), ['ABC', '', 'r1']); step('перетаскивание строки таблицы');
 
-  await a.click('.crumb-actions [title=Действия]'); await a.click('.menu-item:has-text("Шрифт")'); await a.click('.menu-item:has-text("С засечками")'); await a.waitForSelector('.page[data-font=serif]');
+  await a.click('.crumb-actions [title=Действия]'); await a.click('.menu-item:has-text("Шрифт")'); await a.click('.menu-item:has-text("С засечками")'); await a.waitForSelector('.page[data-font=serif]'); assert.match(await a.locator('.page .ProseMirror').evaluate((e) => getComputedStyle(e).fontFamily), /Literata/, 'засечки реально применяются');
   await a.click('.crumb-actions [title=Действия]'); await a.click('.menu-item:has-text("Счётчик")'); await a.waitForSelector('.modal >> text=Слов'); await a.keyboard.press('Escape'); step('шрифт и счётчик слов');
 
   // ссылка на блок и цвет

@@ -87,7 +87,7 @@ async function authScreen() {
       f('password', 'password', 'Пароль (от 8 символов)', { autocomplete: register ? 'new-password' : 'current-password', minLength: register ? 8 : 1 }),
       register && !cfg.empty ? h('input.field', { name: 'invite', placeholder: 'Инвайт-код', value: location.hash.split('/invite/')[1] || '', required: cfg.registration !== 'open' }) : null,
       h('button.btn.primary.wide', {}, register ? 'Создать аккаунт' : 'Войти')),
-      h('button.link', { onclick: () => { register = !register; draw(); } }, register ? 'Уже есть аккаунт' : 'Регистрация'))));
+      h('button.link', { onclick: () => { register = !register; draw(); } }, register ? 'Уже есть аккаунт' : 'Регистрация'), h('a.link', { href: '/about' }, 'Что такое masterplan'))));
   };
   draw();
 }

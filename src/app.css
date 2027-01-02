@@ -162,7 +162,6 @@ main.enter>*{animation:rise .38s var(--ease) both}
 @font-face{font-family:Literata;font-weight:200 900;font-display:swap;src:url(/fonts/literata-latin-wght-normal.woff2) format('woff2')}
 @font-face{font-family:'JetBrains Mono';font-weight:100 800;font-display:swap;src:url(/fonts/jetbrains-mono-cyrillic-wght-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
 @font-face{font-family:'JetBrains Mono';font-weight:100 800;font-display:swap;src:url(/fonts/jetbrains-mono-latin-wght-normal.woff2) format('woff2')}
---bg:#fff;--side:#f4f4f9;--text:#24232b;--muted:#8a8995;--line:#e8e7ef;--hover:#2a27500d;--accent:#3b63f6;--pop:#ff6a4d;--glass:#ffffff8c;--paper:#fffffff2}
 
 
 /* страница */

@@ -7,6 +7,8 @@ await build({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', splitti
 fs.mkdirSync('dist/fonts', { recursive: true });
 const fontFiles = ['onest', 'literata', 'jetbrains-mono'].flatMap((f) => ['cyrillic', 'latin'].map((sub) => {
   const name = `${f}-${sub}-wght-normal.woff2`;
+  // курсив нужен только сайту-книге, в офлайн-кэш приложения он не идёт
+  if (f === 'literata') fs.mkdirSync('dist/fonts', { recursive: true }), fs.copyFileSync(`node_modules/@fontsource-variable/${f}/files/${f}-${sub}-wght-italic.woff2`, `dist/fonts/${f}-${sub}-wght-italic.woff2`);
   fs.copyFileSync(`node_modules/@fontsource-variable/${f}/files/${name}`, `dist/fonts/${name}`);
   return name;
 }));

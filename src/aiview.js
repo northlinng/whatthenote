@@ -229,7 +229,8 @@ export function aiScreen(main, crumbs, cleanup) {
 
   crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('ai'), 'ИИ')),
     h('div.crumb-actions.chats-btn', {}, h('button.icon-btn', { title: 'Чаты', onclick: (e) => popover(e.currentTarget, h('div.chats-sheet', {}, listNodes())) }, icon('list')), h('button.icon-btn', { title: 'Новый чат', onclick: () => select(null) }, icon('edit'))));
-  main.append(h('div.ai-screen', {}, side, h('div.ai-main', {}, log, h('div.ai-input', {}, chip, h('div.composer', {}, attached, input, h('div.capture-bar', {}, clip, notes, button))))));
+  main.append(h('div.ai-screen', {}, side, h('div.ai-main', {}, log, h('div.ai-input', {}, chip, h('div.composer', { // тап по кнопке не должен гасить клавиатуру: иначе всё съезжает и клик летит мимо
+    onmousedown: (e) => { if (e.target.closest('button')) e.preventDefault(); } }, attached, input, h('div.capture-bar', {}, clip, notes, button))))));
   paintNotes(); paintList(); paint(); loadList(); poll();
   cleanup.push(() => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', wake); removeEventListener('online', wake); });
   const q = sessionStorage.getItem('wtn-q'); if (q) { sessionStorage.removeItem('wtn-q'); current = null; msgs = []; send(q); }

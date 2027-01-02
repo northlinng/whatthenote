@@ -120,6 +120,12 @@ try {
   await b.screenshot({ path: `${shots}/phone-graph.png` });
   assert.ok(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.graph').clientHeight > 500));
   step('граф на телефоне');
+  await b.goto(`${base}/#/ai`); await b.waitForSelector('.composer textarea');
+  await b.click('.chats-btn button[title="Новый чат"]');
+  replies = ['с первого тапа'];
+  await b.tap('.composer textarea'); await b.fill('.composer textarea', 'привет'); await b.tap('.send');
+  await b.waitForSelector('.msg.assistant:has-text("с первого тапа")', { timeout: 10000 });
+  step('на телефоне сообщение уходит с первого тапа при открытой клавиатуре');
 
   assert.deepEqual(errors, []);
   console.log('v5 — всё ок');

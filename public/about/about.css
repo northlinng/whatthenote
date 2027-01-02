@@ -1,0 +1,61 @@
+@font-face{font-family:Literata;font-weight:200 900;font-display:swap;src:url(/fonts/literata-cyrillic-wght-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Literata;font-weight:200 900;font-display:swap;src:url(/fonts/literata-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:Literata;font-style:italic;font-weight:200 900;font-display:swap;src:url(/fonts/literata-cyrillic-wght-italic.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Literata;font-style:italic;font-weight:200 900;font-display:swap;src:url(/fonts/literata-latin-wght-italic.woff2) format('woff2')}
+:root{--paper:#f6f5f1;--ink:#171614;--muted:#66635c;--rule:#17161426;--ribbon:#2c3e8f;--plate:#fff;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--paper:#161619;--ink:#e6e3dc;--muted:#9c998f;--rule:#e6e3dc26;--ribbon:#7b8ee0;--plate:#212125}}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font:400 18px/1.7 Literata,Georgia,serif;font-optical-sizing:auto;overflow-x:hidden;-webkit-text-size-adjust:100%}
+a{color:inherit}a:focus-visible{outline:2px solid var(--ribbon);outline-offset:3px;border-radius:4px}
+img{display:block;max-width:100%;height:auto}
+
+/* закладка: единственное цветное пятно, растёт по мере чтения */
+.ribbon{position:fixed;top:0;right:max(16px,calc(50% - 520px));width:18px;height:calc(44px + var(--read,0) * (100vh - 120px));background:var(--ribbon);clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 10px),0 100%);z-index:3;pointer-events:none}
+.running{position:fixed;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 52px 10px;text-align:center;font-style:italic;font-size:14px;color:var(--muted);background:var(--paper);border-bottom:1px solid var(--rule);z-index:2;opacity:0;transform:translateY(-100%);transition:opacity .25s,transform .25s}
+.running.on{opacity:1;transform:none}
+
+.title-page{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:56px;text-align:center;padding:64px 24px}
+h1{font-size:clamp(48px,13vw,112px);font-weight:600;letter-spacing:-.035em;line-height:1.05}
+.slogan{font-style:italic;font-size:clamp(18px,3.2vw,26px);margin-top:12px}
+.subtitle{color:var(--muted);margin-top:40px;max-width:22em;margin-inline:auto}
+.actions{display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:center}
+.button{display:inline-block;background:var(--ink);color:var(--paper);text-decoration:none;border-radius:999px;padding:13px 28px;font-size:17px}
+.button:hover{opacity:.88}
+.plain{text-underline-offset:5px;text-decoration-thickness:1px}
+
+main{padding:0 24px}
+.contents{max-width:34em;margin:0 auto;padding:96px 0}
+.contents h2{font-size:28px;font-weight:600;text-align:center;margin-bottom:32px}
+.contents ol{list-style:none}
+.contents a{display:flex;align-items:baseline;gap:10px;text-decoration:none;padding:9px 0}
+.contents i{flex:1;border-bottom:2px dotted var(--rule);transform:translateY(-4px)}
+.contents a:hover span:first-child{color:var(--ribbon)}
+
+.chapter{max-width:1000px;margin:0 auto;padding:96px 0;border-top:1px solid var(--rule);scroll-margin-top:48px}
+.chapter h2{text-align:center;font-size:clamp(32px,6vw,52px);font-weight:600;letter-spacing:-.025em;line-height:1.15;margin-bottom:48px;text-wrap:balance}
+.chapter h2 small{display:block;font-size:16px;font-weight:400;font-style:italic;letter-spacing:0;color:var(--muted);margin-bottom:10px}
+.text{max-width:33em;margin:0 auto;hyphens:auto}
+.text p+p{text-indent:1.6em}
+.opening::first-letter{float:left;font-size:3.9em;line-height:.9;font-weight:600;padding:.06em .1em 0 0}
+.text .note{text-indent:0;margin-top:28px;font-size:15px;line-height:1.6;color:var(--muted);border-top:1px solid var(--rule);padding-top:14px}
+
+figure{margin:56px auto 0}
+figure img{border-radius:14px;border:1px solid var(--rule);background:var(--plate);box-shadow:0 24px 60px -30px #0006}
+figcaption{text-align:center;font-style:italic;font-size:14px;color:var(--muted);margin-top:14px}
+.plates{display:flex;justify-content:center;gap:48px;flex-wrap:wrap;counter-reset:none}
+.phone{width:min(300px,100%)}.phone img{border-radius:32px}
+body{counter-reset:plate}figure{counter-increment:plate}figcaption::before{content:'Рис. ' counter(plate) '. ';font-style:normal}
+
+.last{text-align:center;padding:120px 0;border-top:1px solid var(--rule);max-width:1000px;margin:0 auto}
+.fin{font-size:clamp(28px,5vw,40px);font-style:italic;margin-bottom:36px}
+.colophon{text-align:center;color:var(--muted);font-size:14px;padding:40px 24px calc(48px + env(safe-area-inset-bottom));max-width:32em;margin:0 auto}
+.colophon p+p{margin-top:12px}
+
+@media(max-width:700px){
+  body{font-size:17px}
+  .ribbon{width:12px;right:14px}
+  .chapter,.contents{padding:72px 0}
+  figure.wide{margin-inline:-12px}.wide img{border-radius:8px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.running{transition:none}}
