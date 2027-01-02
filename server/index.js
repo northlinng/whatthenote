@@ -590,10 +590,14 @@ route('POST', '/api/ai/chat', async (req, res) => {
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 // сайт-презентация: всегда на /about, а на отдельном домене (SITE_HOST) — прямо с корня
-function serveSite(res) {
+function serveSite(res, page) {
+  const file = path.join(ROOT, 'dist', 'about', `${page}.html`);
+  if (!fs.existsSync(file)) throw new Err(404, 'Не найдено');
   const app = /^(https?:\/\/[\w.:-]+\/?|\/)$/.test(process.env.APP_URL || '') ? process.env.APP_URL : '/';
+  const mail = process.env.CONTACT_EMAIL || '';
+  const contact = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(mail) ? `Почта: <a href="mailto:${mail}">${mail}</a>` : '';
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" });
-  res.end(fs.readFileSync(path.join(ROOT, 'dist', 'about', 'index.html'), 'utf8').replaceAll('__APP__', app));
+  res.end(fs.readFileSync(file, 'utf8').replaceAll('__APP__', app).replaceAll('__CONTACT__', contact));
 }
 function serveStatic(res, pathname) {
   const dir = path.join(ROOT, 'dist');
@@ -619,7 +623,8 @@ export const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/') || req.method !== 'GET') throw new Err(404, 'Не найдено');
     const site = process.env.SITE_HOST && req.headers.host?.split(':')[0] === process.env.SITE_HOST;
-    if (/^\/about(\/(index\.html)?)?$/.test(url.pathname) || (site && url.pathname === '/')) return serveSite(res);
+    const about = /^\/about(?:\/([a-z]+)(?:\.html)?)?\/?$/.exec(url.pathname);
+    if (about || (site && url.pathname === '/')) return serveSite(res, about?.[1] || 'index');
     serveStatic(res, url.pathname);
   } catch (e) {
     if (!e.status) console.error(e);

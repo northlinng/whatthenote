@@ -1,4 +1,4 @@
-// Сайт-книга: открывается на /about и на своём домене, не подменяется оболочкой приложения.
+// Сайт: открывается на /about и на своём домене, не подменяется оболочкой приложения.
 import { chromium, devices } from 'playwright';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
@@ -17,23 +17,31 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || '/
 const errors = [];
 try {
   assert.match(await raw('site.test'), /href="https:\/\/app\.test\/"/);
-  assert.doesNotMatch(await raw('localhost'), /Оглавление/);
-  for (const [name, options] of [['desktop', { viewport: { width: 1280, height: 820 } }], ['phone', { ...devices['iPhone 13'], defaultBrowserType: undefined }], ['dark', { viewport: { width: 1280, height: 820 }, colorScheme: 'dark' }]]) {
+  assert.doesNotMatch(await raw('localhost'), /Дальше пишешь ты/);
+  for (const [name, options] of [['desktop', { viewport: { width: 1280, height: 820 } }], ['phone', { ...devices['iPhone 13'], defaultBrowserType: undefined }], ['narrow', { viewport: { width: 340, height: 640 } }]]) {
     const ctx = await browser.newContext(options);
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errors.push(e.stack));
     p.on('console', (m) => { if (m.type() === 'error' && !/status of 401/.test(m.text())) errors.push(m.text()); });
     // сначала приложение, чтобы встал service worker, потом сайт
     await p.goto(base); await p.waitForSelector('.auth-card'); await p.evaluate(() => navigator.serviceWorker.ready); await p.reload(); await p.waitForSelector('.auth-card');
-    await p.click('text=Что такое masterplan'); await p.waitForSelector('.title-page h1');
+    await p.click('text=Что такое masterplan'); await p.waitForSelector('.hero h1');
+    const fits = async (what) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: ${what} не шире экрана`);
+    const images = async () => { for (const img of await p.locator('img').all()) { if (!await img.isVisible()) continue; await img.scrollIntoViewIfNeeded(); await img.evaluate((i) => i.decode()); } };
     await p.evaluate(() => document.fonts.ready);
-    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: не шире экрана`);
-    await p.screenshot({ path: `${shots}/${name}-cover.png` });
-    for (const img of await p.locator('img').all()) { await img.scrollIntoViewIfNeeded(); await img.evaluate((i) => i.decode()); }
-    await p.locator('#links').evaluate((e) => e.scrollIntoView({ behavior: 'instant' })); await p.waitForTimeout(400);
-    assert.equal(await p.textContent('.running'), 'Всё связано');
-    await p.screenshot({ path: `${shots}/${name}-chapter.png` });
-    if (name === 'desktop') await p.screenshot({ path: `${shots}/full.png`, fullPage: true });
+    await fits('главная'); await p.screenshot({ path: `${shots}/${name}-hero.png` });
+    await images();
+    await p.screenshot({ path: `${shots}/${name}-full.png`, fullPage: true });
+    // все ссылки подвала ведут на настоящие страницы
+    const links = await p.$$eval('.foot a', (a) => [...new Set(a.map((x) => x.getAttribute('href')))]);
+    for (const href of links) {
+      await p.goto(base + href); await p.waitForSelector('.foot');
+      await fits(href);
+      assert.doesNotMatch(await p.content(), /__APP__|__CONTACT__|\{\{/);
+    }
+    await p.goto(`${base}/about/privacy`); await p.screenshot({ path: `${shots}/${name}-privacy.png` });
+    assert.equal((await p.goto(`${base}/about/nothing`)).status(), 404);
+    errors.splice(0, errors.length, ...errors.filter((e) => !/status of 404/.test(e)));
     await ctx.close();
   }
   assert.deepEqual(errors, []);

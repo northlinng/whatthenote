@@ -55,6 +55,7 @@ try {
 
   const shot = async (p, name) => { await p.waitForTimeout(900); await p.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove())); await p.screenshot({ path: `${out}/${name}.jpg`, quality: 82, type: 'jpeg' }); };
   const nav = (title) => a.click(`.nav-scroll a:has-text("${title}") >> nth=0`);
+  await nav('Сейчас'); await shot(a, 'home');
   await nav('Проекты'); await shot(a, 'board');
   await a.goto(`${base}/#/graph`); await a.waitForTimeout(3500); await shot(a, 'graph');
   await a.goto(`${base}/#/calendar`); await a.selectOption('.cal-head select', 'month'); await shot(a, 'calendar');

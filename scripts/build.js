@@ -3,11 +3,20 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 fs.rmSync('dist', { recursive: true, force: true });
 fs.cpSync('public', 'dist', { recursive: true });
+// сайт: общий каркас + страницы из site/pages → dist/about/<имя>.html
+const layout = fs.readFileSync('site/layout.html', 'utf8');
+fs.mkdirSync('dist/about', { recursive: true });
+for (const file of fs.readdirSync('site/pages')) {
+  const src = fs.readFileSync(`site/pages/${file}`, 'utf8');
+  const meta = (key) => src.match(new RegExp(`<!-- ${key}: (.*?) -->`))[1];
+  const body = src.replace(/<!--.*?-->\n/g, '');
+  fs.writeFileSync(`dist/about/${file}`, layout.replace('{{title}}', () => meta('title')).replace('{{description}}', () => meta('description')).replace('{{body}}', () => body));
+}
 await build({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', splitting: false, minify: true, target: ['safari16', 'chrome110', 'firefox115'], outfile: 'dist/app.js' });
 fs.mkdirSync('dist/fonts', { recursive: true });
 const fontFiles = ['onest', 'literata', 'jetbrains-mono'].flatMap((f) => ['cyrillic', 'latin'].map((sub) => {
   const name = `${f}-${sub}-wght-normal.woff2`;
-  // курсив нужен только сайту-книге, в офлайн-кэш приложения он не идёт
+  // курсив нужен только сайту, в офлайн-кэш приложения он не идёт
   if (f === 'literata') fs.mkdirSync('dist/fonts', { recursive: true }), fs.copyFileSync(`node_modules/@fontsource-variable/${f}/files/${f}-${sub}-wght-italic.woff2`, `dist/fonts/${f}-${sub}-wght-italic.woff2`);
   fs.copyFileSync(`node_modules/@fontsource-variable/${f}/files/${name}`, `dist/fonts/${name}`);
   return name;
