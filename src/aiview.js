@@ -6,7 +6,24 @@ import { app, local, go, name, guard, canEdit, events, plainText } from './state
 import { systemPrompt, parseReply, describe, preview, perform, safeHtml } from './assistant.js';
 import { findPage } from './links.js';
 import { setContent } from './io.js';
+import { pickFile } from './ui.js';
+import { graphData } from './graph.js';
 
+const MAX_FILES = 6;
+/** Фото с айфона весят мегабайты: перед отправкой ужимаем до того, что модель всё равно увидит. */
+async function shrink(file) {
+  if (!/^image\/(jpe?g|png|webp|heic|heif)$/.test(file.type)) return file;
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) return file;
+  const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  if (k === 1 && file.size < 2e6 && !/hei/.test(file.type)) return file;
+  const c = h('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
+  return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+}
+const fileChip = (f, extra) => h(extra ? 'button.file' : 'a.file', extra ? { title: 'Убрать', onclick: extra } : { href: f.url, target: '_blank' },
+  /^image\//.test(f.type) ? h('img', { src: f.url, alt: '' }) : icon('page'), h('span.ell', {}, f.name), extra ? icon('close') : null);
 const done = new Map(); // seq -> {index: target}, пока сервер не подтвердил
 const busy = new Set();
 let repaint = () => {};
@@ -22,7 +39,10 @@ async function context(query, about) {
   const notes = scored.sort((a, b) => b.score - a.score || b.p.updated - a.p.updated).slice(0, 8).map((s) => `## ${name(s.p)} (id ${s.p.id})\n${s.text.slice(0, 2500)}`).join('\n\n');
   const focus = about && store.page(about) ? `\nПользователь спрашивает про «${name(store.page(about))}» (id ${about}). Её содержимое:\n${(await plainText(about)).slice(0, 20000)}\n` : '';
   const dated = events().slice(0, 60).map((e) => `- ${e.title} (${e.start}${e.done ? ', сделано' : ''})`).join('\n');
-  return `${focus}\nЗаметки пользователя:\n${notes}\n\nСобытия и задачи с датами:\n${dated}`;
+  const { pages, edges } = await graphData();
+  const titles = new Map(pages.map((p) => [p.id, name(p)]));
+  const links = edges.filter(([a, b]) => store.page(b)?.parent !== a).slice(0, 150).map(([a, b]) => `- ${titles.get(a)} (${a}) — ${titles.get(b)} (${b})`).join('\n');
+  return `${focus}\nСвязи между страницами (кроме вложенности):\n${links || '(пока нет)'}\n\nЗаметки пользователя:\n${notes}\n\nСобытия и задачи с датами:\n${dated}`;
 }
 
 async function open(target) {
@@ -55,6 +75,22 @@ export function aiScreen(main, crumbs, cleanup) {
   const chip = h('div.about');
   const input = h('textarea', { placeholder: 'Напиши, что сделать или спросить…', rows: 1, oninput: () => grow(), onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); send(); } } });
   const grow = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 180)}px`; };
+  let files = [];
+  const attached = h('div.attach');
+  const paintFiles = () => attached.replaceChildren(...files.map((f) => fileChip(f, () => { files = files.filter((x) => x !== f); paintFiles(); })));
+  async function addFiles(picked) {
+    if (!canEdit()) return toast('Только чтение');
+    for (const raw of [...picked]) {
+      if (files.length >= MAX_FILES) { toast(`Не больше ${MAX_FILES} файлов за раз`); break; }
+      const file = await shrink(raw);
+      if (file.size > 20 * 1024 * 1024) { toast(`${file.name}: больше 20 МБ, модель не переварит`); continue; }
+      const url = await store.addFile(file);
+      files.push({ url, id: url.split('/').pop(), name: file.name || 'файл', type: file.type });
+      paintFiles();
+    }
+  }
+  const clip = h('button.icon-btn.clip', { title: 'Прикрепить', onclick: () => guard(async () => addFiles(await pickFile('', true))) }, icon('upload'));
+  input.onpaste = (e) => { const list = [...(e.clipboardData?.files || [])]; if (list.length) { e.preventDefault(); guard(() => addFiles(list)); } };
   const button = h('button.send', { onclick: () => (running() ? stop() : send()) });
   const notes = h('button.chip.toggle', { onclick: () => { local.set('wtn-ai-notes', local.get('wtn-ai-notes') === false); paintNotes(); } });
   const paintNotes = () => { const on = local.get('wtn-ai-notes') !== false; notes.classList.toggle('on', on); notes.replaceChildren(icon(on ? 'check' : 'minus'), 'Видит заметки'); };
@@ -81,7 +117,15 @@ export function aiScreen(main, crumbs, cleanup) {
     const key = m.seq ?? `tmp${i}`;
     let row = rows.get(key);
     if (!row) { row = { el: h(`div.msg.${m.role}`), body: h('div.msg-body'), extra: h('div.msg-extra'), sig: '' }; row.el.append(row.body, row.extra); rows.set(key, row); }
-    if (m.role === 'user') { if (row.sig !== m.content) { row.sig = m.content; row.body.textContent = m.content; } return row.el; }
+    if (m.role === 'user') {
+      const sig = JSON.stringify([m.content, m.files]);
+      if (row.sig !== sig) {
+        row.sig = sig; row.body.textContent = m.content;
+        row.extra.className = 'msg-files';
+        row.extra.replaceChildren(...(m.files || []).map((f) => fileChip({ ...f, url: `/f/${app.ws.id}/${f.id}` })));
+      }
+      return row.el;
+    }
     const { text, actions, building, broken } = parseReply(m.content);
     const state = { ...m.done, ...done.get(m.seq) };
     if (row.text !== text) { row.text = text; row.body.innerHTML = safeHtml(text); linkWords(row.body); }
@@ -145,21 +189,23 @@ export function aiScreen(main, crumbs, cleanup) {
   addEventListener('online', wake);
 
   async function send(given) {
-    const text = (given || input.value).trim();
+    const sent = given ? [] : files;
+    const text = (given || input.value).trim() || (sent.length ? 'Посмотри, что во вложении.' : '');
     if (!text || sending || running()) return;
     sending = true;
-    if (!given) { input.value = ''; grow(); }
-    const optimistic = [...msgs, { role: 'user', content: text, status: 'ok' }, { role: 'assistant', content: '', status: 'running', done: {} }];
+    if (!given) { input.value = ''; grow(); files = []; paintFiles(); }
+    const optimistic = [...msgs, { role: 'user', content: text, status: 'ok', files: sent }, { role: 'assistant', content: '', status: 'running', done: {} }];
     msgs = optimistic; rows.clear(); log.replaceChildren(); paint(); log.scrollTop = log.scrollHeight;
     try {
+      if (sent.length) await store.flush(); // файл должен доехать до сервера раньше сообщения
       const system = systemPrompt(local.get('wtn-ai-notes') !== false ? await context(text, focus) : '');
       if (!current) { current = (await api(`/api/w/${app.ws.id}/chats`, { method: 'POST', json: { title: text } })).id; local.set('wtn-chat', current); }
-      const res = await api(`/api/chats/${current}/send`, { method: 'POST', json: { text, system } });
+      const res = await api(`/api/chats/${current}/send`, { method: 'POST', json: { text, system, files: sent.map((f) => f.id) } });
       msgs = res.messages; rows.clear(); log.replaceChildren(); paint(); log.scrollTop = log.scrollHeight;
       loadList(); poll();
     } catch (e) {
       msgs = msgs.slice(0, -2); rows.clear(); log.replaceChildren(); paint();
-      input.value = text; grow();
+      input.value = text; grow(); files = sent; paintFiles();
       toast(e.status ? e.message : 'Нет связи с сервером. Текст вернул в поле ввода.');
     }
     sending = false;
@@ -183,7 +229,7 @@ export function aiScreen(main, crumbs, cleanup) {
 
   crumbs.append(h('div.path', {}, h('span.with-ic', {}, icon('ai'), 'ИИ')),
     h('div.crumb-actions.chats-btn', {}, h('button.icon-btn', { title: 'Чаты', onclick: (e) => popover(e.currentTarget, h('div.chats-sheet', {}, listNodes())) }, icon('list')), h('button.icon-btn', { title: 'Новый чат', onclick: () => select(null) }, icon('edit'))));
-  main.append(h('div.ai-screen', {}, side, h('div.ai-main', {}, log, h('div.ai-input', {}, chip, h('div.composer', {}, input, h('div.capture-bar', {}, notes, button))))));
+  main.append(h('div.ai-screen', {}, side, h('div.ai-main', {}, log, h('div.ai-input', {}, chip, h('div.composer', {}, attached, input, h('div.capture-bar', {}, clip, notes, button))))));
   paintNotes(); paintList(); paint(); loadList(); poll();
   cleanup.push(() => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', wake); removeEventListener('online', wake); });
   const q = sessionStorage.getItem('wtn-q'); if (q) { sessionStorage.removeItem('wtn-q'); current = null; msgs = []; send(q); }

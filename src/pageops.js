@@ -50,6 +50,7 @@ export function pageMenu(anchor, id, { open = true } = {}) {
     edit ? ['move', 'Переместить в…', () => menu(anchor, ['Куда', ['home', 'В корень', () => store.update(id, { parent: null })], ...store.all().filter((x) => store.alive(x) && !inside(x, id) && store.page(x.parent)?.type !== 'database').slice(0, 80).map((x) => [pIcon(x), name(x), () => store.update(id, { parent: x.id })])])] : null,
     db || !edit ? null : ['link', 'Оживить [ссылки] в тексте', () => guard(async () => { const n = await linkify(id); toast(n ? `Ожило ссылок: ${n}` : 'Нечего оживлять: страниц с такими названиями нет'); })],
     db ? null : ['clock', 'История версий', () => openHistory(id)],
+    ['graph', 'Показать на графе', () => go(`#/graph/${id}`)],
     ['ai', 'Спросить ИИ про это', () => { sessionStorage.setItem('wtn-about', id); go('#/ai'); }],
     '-',
     edit ? ['wide', p.wide ? 'Узкая страница' : 'Широкая страница', () => store.update(id, { wide: !p.wide })] : null,

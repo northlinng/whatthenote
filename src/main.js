@@ -9,6 +9,7 @@ import { renderDatabase, initDatabase, display, editValue, coverStyle, TYPES } f
 import { calendarView, fmtDate } from './calendar.js';
 import { app, local, go, name, guard, canEdit, refreshMe, events } from './state.js';
 import { applyLook, adoptPrefs, setPrefs, prefs, wallLayer, logo, avatar } from './look.js';
+import { graphScreen } from './graph.js';
 import { templateMenu, eventsDb, welcome } from './templates.js';
 import { importFiles } from './io.js';
 import { pageMenu } from './pageops.js';
@@ -121,7 +122,7 @@ function paintSidebar() {
   const favs = store.all().filter((p) => p.fav && store.alive(p));
   sidebar.replaceChildren(
     h('button.ws-switch', { onclick: (e) => workspaceMenu(e.currentTarget) }, h('span.ws-icon', {}, app.ws.icon), h('span.ws-text', {}, h('b.ell', {}, app.ws.name), h('span.sync', { id: 'sync' })), h('span.muted', {}, icon('down'))),
-    h('button.nav-link', { onclick: () => app.palette() }, h('span.mi', {}, icon('search')), 'Поиск'), link('#/home', 'home', 'Главная'), link('#/calendar', 'calendar', 'Календарь'), link('#/ai', 'ai', 'ИИ'),
+    h('button.nav-link', { onclick: () => app.palette() }, h('span.mi', {}, icon('search')), 'Поиск'), link('#/home', 'home', 'Главная'), link('#/calendar', 'calendar', 'Календарь'), link('#/ai', 'ai', 'ИИ'), link('#/graph', 'graph', 'Граф'),
     h('div.nav-scroll', {},
       favs.length ? [h('div.nav-title', {}, 'Избранное'), favs.map((p) => h('a.nav-link', { href: `#/p/${p.id}`, 'data-page': p.id }, h('span.mi', {}, pageIcon(p)), h('span.ell', {}, name(p))))] : null,
       h('div.nav-title.tree-root', {}, 'Страницы'), h('div.tree', {}, tree()),
@@ -214,7 +215,7 @@ async function route() {
   paintSidebar();
   const views = {
     p: () => pageView(id, my), home: () => home(main, cleanup), search, calendar, ai: () => aiScreen(main, crumbs, cleanup),
-    settings: () => settings(main, crumbs, id), trash,
+    settings: () => settings(main, crumbs, id), trash, graph: () => graphScreen(main, crumbs, cleanup, id),
   };
   await (views[view] || views.home)();
 }
@@ -266,7 +267,9 @@ async function pageView(id, my) {
       h('button.icon-btn', { title: 'Избранное', class: p.fav ? 'faved' : '', onclick: () => store.update(id, { fav: !p.fav }) }, icon('star')),
       p.type === 'database' ? null : h('button.icon-btn.lock-btn', { title: locked ? 'Разблокировать' : 'Режим чтения', class: locked ? 'on' : '', 'aria-pressed': String(locked), onclick: () => { store.update(id, { locked: !locked }); toast(locked ? 'Можно редактировать' : 'Режим чтения: случайно не отредактируешь'); } }, icon(locked ? 'lock' : 'unlock')),
       h('button.icon-btn', { title: 'Действия', onclick: (e) => pageMenu(e.currentTarget, id, { open: false }) }, icon('dots')));
-    crumbs.replaceChildren(h('div.path', {}, chain.map((x, i) => [i ? h('span.muted', {}, '/') : null, h('a', { href: `#/p/${x.id}`, 'data-page': x.id }, pageIcon(x), h('span.ell', {}, name(x)))])), viewer ? '' : actions);
+    // на телефоне — только текущая страница, по тапу список всего, что выше
+    const here = h('button.here', { title: 'Где я', onclick: (e) => menu(e.currentTarget, ['Выше', ...chain.slice(0, -1).reverse().map((x) => [pIcon(x), name(x), () => go(`#/p/${x.id}`)]), ['home', 'Главная', () => go('#/home')]]) }, pageIcon(p), h('b.ell', {}, name(p)), h('span.muted', {}, icon('down')));
+    crumbs.replaceChildren(h('div.path.full', {}, chain.map((x, i) => [i ? h('span.muted', {}, '/') : null, h('a', { href: `#/p/${x.id}`, 'data-page': x.id }, pageIcon(x), h('span.ell', {}, name(x)))])), here, viewer ? '' : actions);
   };
   wrap.append(head, title, props, body, page.type === 'database' ? '' : subs, page.type === 'database' ? '' : comments);
   main.append(cover, wrap);

@@ -554,3 +554,14 @@ button,a,.nav-item,.list-row,.card{touch-action:manipulation}
 [data-date].drop{background:color-mix(in srgb,currentColor 9%,transparent)}
 .chip .ell{max-width:140px}
 .ProseMirror[contenteditable=false] .ProseMirror-selectednode{outline:none!important;box-shadow:none!important}
+
+.here{display:none;align-items:center;gap:8px;min-width:0;border:0;background:none;color:inherit;font:inherit;font-size:16px;padding:6px 8px;border-radius:12px}.here:active{background:var(--hover)}.here .ic{flex:none}
+@media(max-width:760px){.path.full{display:none}.here{display:flex}}
+.view-graph{overflow:hidden!important;display:flex;flex-direction:column;padding:0!important}
+.graph{position:relative;flex:1;min-height:0;width:100%}.graph canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.graph-bar{position:absolute;left:12px;top:8px;display:flex;gap:6px;flex-wrap:wrap}.chip.quiet{background:none;font-weight:400}
+.graph-card{position:absolute;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:360px;margin:0 auto;display:none;align-items:center;gap:10px;padding:10px 10px 10px 16px;border-radius:18px;background:var(--card);box-shadow:var(--shadow)}
+.graph-card.on{display:flex;animation:popin .22s var(--spring) both}.graph-card b{flex:1;min-width:0}.graph-card small{white-space:nowrap}
+@media(min-width:761px){.graph-card{bottom:16px}}
+.attach{display:flex;gap:6px;flex-wrap:wrap}.attach:empty{display:none}.attach .file,.msg-files .file{display:inline-flex;align-items:center;gap:6px;max-width:220px;border:0;border-radius:14px;padding:5px 10px 5px 5px;background:var(--hover);color:inherit;font-size:13px;text-decoration:none}
+.attach .file img,.msg-files .file img{width:34px;height:34px;border-radius:10px;object-fit:cover}.msg-files{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.composer .clip{flex:none}

@@ -28,6 +28,14 @@ export async function aiModels(settings) {
   return ((await r.json()).data || []).map((m) => m.id);
 }
 
+// вложения хранятся в нейтральном виде, у каждого провайдера свой формат
+const part = (p, anthropic) => {
+  if (p.type === 'image') return anthropic ? { type: 'image', source: { type: 'base64', media_type: p.mime, data: p.data } } : { type: 'image_url', image_url: { url: `data:${p.mime};base64,${p.data}` } };
+  if (p.type === 'pdf') return anthropic ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: p.data } } : { type: 'file', file: { filename: p.name, file_data: `data:application/pdf;base64,${p.data}` } };
+  return { type: 'text', text: String(p.text ?? '') };
+};
+const wire = (messages, anthropic) => messages.map((m) => (Array.isArray(m.content) ? { ...m, content: m.content.map((p) => part(p, anthropic)) } : m));
+
 /** Гонит ответ модели в onText. Живёт, пока жив signal, а не соединение с браузером. */
 export async function aiRun(settings, { system, messages }, signal, onText) {
   const c = config(settings);
@@ -35,8 +43,8 @@ export async function aiRun(settings, { system, messages }, signal, onText) {
   const r = await fetch(`${c.base}/${c.anthropic ? 'messages' : 'chat/completions'}`, {
     method: 'POST', headers: c.headers, signal,
     body: JSON.stringify(c.anthropic
-      ? { model: c.model, max_tokens: +process.env.AI_MAX_TOKENS || 32000, system, messages, stream: true }
-      : { model: c.model, stream: true, messages: [{ role: 'system', content: system }, ...messages] }),
+      ? { model: c.model, max_tokens: +process.env.AI_MAX_TOKENS || 32000, system, messages: wire(messages, true), stream: true }
+      : { model: c.model, stream: true, messages: [{ role: 'system', content: system }, ...wire(messages, false)] }),
   }).catch(() => { throw fail(502, 'Не достучался до провайдера ИИ'); });
   if (!r.ok) throw fail(502, `ИИ ${r.status}: ${(await r.text()).slice(0, 300)}`);
   let buf = '';
